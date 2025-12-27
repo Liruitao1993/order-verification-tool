@@ -1,0 +1,19 @@
+# 订单审核工具 - 客户端完整依赖（包含打包工具）
+# 用于打包成独立 EXE 文件
+
+# GUI 框架
+PySide6>=6.6.0
+
+# HTTP 请求
+requests>=2.31.0
+
+# AI SDK
+zhipuai>=1.0.0
+
+# 打包工具
+pyinstaller>=6.0.0
+
+# 可选：如果需要更小的 EXE 体积
+# pyinstaller>=6.0.0
+# altgraph>=0.17.4
+# pyinstaller-hooks-contrib>=2024.0

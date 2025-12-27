@@ -1,0 +1,181 @@
+(function (factory) {
+    var nameSpace = 'field_5902128098173592526';
+    if (!window[ nameSpace ]) {
+        var Builder = factory();
+        window[ nameSpace ] = {
+            instance: {}
+        };
+        window[ nameSpace ].init = function (options) {
+            window[ nameSpace ].instance[ options.privateId ] = new Builder(options);
+        };
+        window[ nameSpace ].isNotNull = function (obj) {
+            return true;
+        };
+    }
+})(function () {
+    var ctxPath = window._ctxPath || ctpTop._ctxPath;
+    /**
+     * 构造函数
+     * @param options
+     * @constructor
+     */
+    function App(options) {
+        var self = this;
+        //初始化参数
+        self.initParams(options);
+        //初始化dom
+        self.initDom();
+        //事件
+        self.events();
+    }
+
+    App.prototype = {
+        initParams: function (options) {
+            var self = this;
+            self.adaptation = options.adaptation;
+            self.privateId = options.privateId;
+            self.messageObj = options.getData;
+            self.preUrl = options.url_prefix;
+        },
+        initDom: function () {
+            var self = this;
+            dynamicLoading.css(self.preUrl + 'css/formQueryBtn.css');
+
+            //以下加载css文件的代码仅对打印生效
+            var param = [];
+            param[ 0 ] = self.preUrl + 'css/formQueryBtn.css';
+            self.adaptation.loadCssStyle(param, self.privateId);
+            //以上加载css文件的代码仅对打印生效
+
+            self.appendChildDom();
+        },
+        events: function () {
+            var self = this;
+            // 监听是否数据刷新
+            self.adaptation.ObserverEvent.listen('Event' + self.privateId, function () {
+                self.messageObj = self.adaptation.childrenGetData(self.privateId);
+                self.appendChildDom();
+            });
+        },
+        appendChildDom: function () {
+            var self = this;
+            var domStructure = '<section class="customButton_box_content">' +
+                '<div class="customButton_class_box ' + self.privateId + '" title="' + self.messageObj.display.escapeHTML() + '">' + self.messageObj.display.escapeHTML() + '</div>' +
+                '</section>';
+
+            var elList = $(document.querySelectorAll('#' + self.privateId));
+            elList.each(function(index, el) {
+                el.innerHTML = domStructure;
+            });
+            var jumpFun = function () {
+                if (self.messageObj.auth === 'hide') {
+                    return;
+                }
+                if ((!self.messageObj.customFieldInfo.customParam) || (!self.messageObj.customFieldInfo.customParam.templateId)) {
+                    ctpTop.$.alert($.i18n('com.cap.ctrl.formquery.running.notemplate'));
+                    return;
+                }
+                var appId = self.messageObj.customFieldInfo.customParam.templateId.designId;
+                var pagename = self.messageObj.customFieldInfo.customParam.templateId.designType;
+                var customParam = self.messageObj.customFieldInfo.customParam;
+                var isShowCondition = customParam.mapping && customParam.mapping[ 0 ] ? !customParam.mapping[ 0 ].hideFilter : true;
+
+                var content = self.messageObj.formdata.content;
+                //防止预览状态下点击报错
+                if (!content)
+                    return;
+
+                var formId = content.contentTemplateId;
+                var fieldName = self.messageObj.id;
+                var formDataId = content.contentDataId;
+                var formSubDataId = self.messageObj.recordId ? self.messageObj.recordId : '';
+
+                var process = ctpTop.$.progressBar({
+                    text: "loading..."
+                });
+                self.adaptation.callTakeFormSave({
+                    type: 'save',
+                    isPrev: true,
+                    mainbodyArgs: { needCheckRule: "0" },
+                    state: null,
+                    callback: function () {
+                        self.dealCdtMapping({
+                            formId: formId,
+                            fieldName: fieldName,
+                            formDataId: formDataId,
+                            formSubDataId: formSubDataId,
+                            designId: appId,
+                            isShowCondition : isShowCondition,
+                            callback: function (ret) {
+                                process.close();
+                                var url = ctxPath + '/report4Result.do?method=showResult&designType=' + pagename.toUpperCase() + '&conditionId=' + ret.conditionId + '&isShowCondition=' + isShowCondition + '&designId=' + appId + (window.ctpTop.CsrfGuard.getUrlSurffix() ? window.ctpTop.CsrfGuard.getUrlSurffix() : '');
+                                var openPageCreate = window.open(url, '_blank', self.privateId, 'width=' + (window.screen.availWidth - 10) + ',height=' + (window.screen.availHeight - 70) + ',top=5,left=35,toolbar=no,menubar=no,scrollbars=no, resizable=no,location=no, status=no');
+                                openPageCreate.moveTo(5, 35);
+                                openPageCreate.resizeTo(window.screen.availWidth - 10, window.screen.availHeight - 70);
+                            },
+                            error: function () {
+                                process.close();
+                            }
+                        });
+                    }
+                }, self.privateId);
+            };
+            elList.each(function(index, el) {
+                el.onclick = jumpFun;
+            });
+            //渲染隐藏权限
+            if (self.messageObj.auth === 'hide') {
+                elList.each(function(index, el) {
+                    el.innerHTML = '<div class="cap4-text__browse" style="line-height: 1.8; color: rgb(0, 0, 0) !important;">***</div>';
+                });
+            }
+        },
+        dealCdtMapping: function (opt) {
+            $.ajax({
+                url: ctxPath + '/rest/cap4/formquerybtn/dealCdtMapping?option.n_a_s=1&formId=' + opt.formId + '&fieldName=' + opt.fieldName + '&formDataId=' + opt.formDataId + '&formSubDataId=' + opt.formSubDataId + '&designId=' + opt.designId + "&isShowCondition=" + opt.isShowCondition,
+                cache: false,
+                success: function (data) {
+                    if (opt.callback && typeof opt.callback === 'function')
+                        opt.callback(data.data);
+                },
+                error: function (e) {
+                    if (e.message) {
+                        ctpTop.$.error(e.message);
+                    } else if (e.responseText) {
+                        var error = $.parseJSON(e.responseText);
+                        ctpTop.$.error(error.message);
+                    } else {
+                        ctpTop.$.error($.i18n('com.cap.ctrl.formquery.running.mappingerror'));
+                    }
+                    opt.error && opt.error();
+                }
+            });
+        }
+    };
+
+    var dynamicLoading = {
+        css: function (path) {
+            if (!path || path.length === 0) {
+                throw new Error('argument "path" is required !');
+            }
+            var head = document.getElementsByTagName('head')[ 0 ];
+            var link = document.createElement('link');
+            link.href = path;
+            link.rel = 'stylesheet';
+            link.type = 'text/css';
+            head.appendChild(link);
+        },
+        js: function (path) {
+            if (!path || path.length === 0) {
+                throw new Error('argument "path" is required !');
+            }
+            var head = document.getElementsByTagName('head')[ 0 ];
+            var script = document.createElement('script');
+            script.src = path;
+            script.type = 'text/javascript';
+            head.appendChild(script);
+        }
+    }
+
+    return App;
+});

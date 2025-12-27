@@ -1,0 +1,2320 @@
+/**
+ * 高级会议初始化CAP4无流程表单按钮
+ * author chenyq
+ */
+function importJs(){
+	var url1 = _ctxPath + '/apps_res/conference/js/calendarConflict.js'+ _staticSuffix;
+	var calendarConflict=document.createElement('script');
+	calendarConflict.setAttribute('type', 'text/javascript');
+	calendarConflict.setAttribute('src', url1);
+	document.head.appendChild(calendarConflict);
+}
+
+function conferenceIssueRepositoryMain(){
+	var hideButtons = _ctxPath + '/apps_res/conference/js/conferenceIssueRepositoryMain.js'+ _staticSuffix;
+	var hideButtonsQuote=document.createElement('script');
+	hideButtonsQuote.setAttribute('type', 'text/javascript');
+	hideButtonsQuote.setAttribute('src', hideButtons);
+	document.head.appendChild(hideButtonsQuote);
+}
+
+function issueRepositoryMainPlanView(){
+	var hideButtons = _ctxPath + '/apps_res/conference/js/issueRepositoryMainPlanView.js'+ _staticSuffix;
+	var hideButtonsQuote=document.createElement('script');
+	hideButtonsQuote.setAttribute('type', 'text/javascript');
+	hideButtonsQuote.setAttribute('src', hideButtons);
+	document.head.appendChild(hideButtonsQuote);
+}
+
+function QuotehideButtonsJS(){
+	var hideButtons = _ctxPath + '/apps_res/conference/js/conferenceIssueRepositoryMain.js'+ _staticSuffix;
+	var hideButtonsQuote=document.createElement('script');
+	hideButtonsQuote.setAttribute('type', 'text/javascript');
+	hideButtonsQuote.setAttribute('src', hideButtons);
+	document.head.appendChild(hideButtonsQuote);
+}
+
+function importCss(){
+	 var url = _ctxPath + '/common/capextend/cap4/form/utils/conference/conference.css'+ _staticSuffix;
+	 var conference=document.createElement('link');
+	 conference.rel = 'stylesheet';
+	 conference.type = 'text/css';
+	 conference.href = url;
+	 document.head.appendChild(conference);
+}
+function hidefield() {
+	//本方法使用于打印页面数据屏蔽
+    //打印走这个分支。。。
+    //议题申报单有流程打印页面屏蔽 需要延迟删除不然有几率删除不掉这个元素
+    setTimeout(function(){
+        var object = document.getElementsByClassName("cap4-text is-one")[0];
+        if(object !== undefined && object.innerText.indexOf('存放公文转议题ID 勿删')>-1){
+            object.parentNode.removeChild(object);
+        }
+    },1000);
+}
+importJs();
+importCss();
+//是否会议表单
+var isConference = false;
+//是否会议表单
+var conferenceApiResources = {
+    // 是否是议题库无流程表单
+    isConferenceIssueRepositoryMain: false,
+    // 是否是cap4会议通知无流程表单
+    isConferenceByTemplate: false,
+    // 检查是否是有流程表单
+    isIssueManagement: false,
+    // 判断是否是会议方案表单
+    isConferenceScheme: false,
+    // 判断是否是议题库无流程表单的计划视图
+    isIssueRepositoryMainPlanView: false,
+    //是否有议题权限
+    hasIssue: true,
+    //是否有方案权限
+    hasScheme: true
+};
+//是否初始化时执行fieldChanged时间
+var isInitForFieldChange=1;
+//表单视图加载完成事件 保存并新建与 保存并复制会触发该事件
+csdk.event.on('formUpdated', function(){
+	if(!top.$.ctx.hasPlugin('conference')){
+		 return;
+	}
+	var csdkParam = csdk.core.getMetaData();
+	if(!csdkParam.method){
+		 return;
+	}
+	//判断是不是高级会议的表单 是就自定义CAP4的接口
+	var formId = csdkParam.contentTemplateId;
+	if (typeof (formId) == "undefined") {
+		formId = csdkParam.formId;
+	}
+    var viewId = csdkParam.viewId;
+    conferenceApi.getConferenceApiResources(formId, viewId);
+
+	//是否是cap4议题库无流程表单
+    if(conferenceApiResources.isConferenceIssueRepositoryMain){
+        setTimeout(function () {
+            if(document.getElementsByClassName("cap4-text is-one")[0] !== undefined){
+                document.getElementsByClassName("cap4-text is-one")[0].style.display="none";
+            }
+        },1000);
+    }
+    //是否是cap4会议通知无流程表单
+    if(conferenceApiResources.isConferenceByTemplate){
+        if($('.cap4-headers').lenth > 1){
+            csdk.core.hideToolbar();
+        }
+        $("#mineFormPage").css("padding-top", "50px");
+    }
+    //如果无议题权限，隐藏"从议题库导入"
+    if(!conferenceApiResources.hasIssue){
+        $('.button-basics').each(function(){
+            if($(this).text().trim()=='从议题库导入'){
+                $(this).hide();
+            }
+        })
+        $('.field-title').each(function(){
+            var _this=$(this);
+            if(_this.text().trim().indexOf('议题名称')!=-1){
+                _this.parent().find(".cap4-text__relation").hide();
+            }
+        })
+    }
+    //如果无会议方案权限，隐藏会议方案选择
+    if(!conferenceApiResources.hasScheme){
+        $('.field-title').each(function(){
+            var _this=$(this);
+            if(_this.text().trim().indexOf('会议名称')!=-1){
+                _this.parent().find(".cap4-text__relation").hide();
+            }
+        })
+    }
+});
+//表单加载完成事件
+csdk.event.on('formRendered', function(){
+    if (!top.$.ctx.hasPlugin('conference')){
+        return;
+    }
+    var csdkParam = csdk.core.getMetaData();
+    if(!csdkParam.method){
+        hidefield();//打印的时候隐藏
+        return;
+    }
+    //判断是不是高级会议的表单 是就自定义CAP4的接口
+    var formId = csdkParam.contentTemplateId;
+    if (typeof (formId) == "undefined") {
+        formId = csdkParam.formId;
+    }
+    var viewId = csdkParam.viewId;
+    conferenceApi.getConferenceApiResources(formId, viewId);
+	//是否是cap4会议通知表单
+    if(conferenceApiResources.isConferenceByTemplate){
+        if (csdkParam.fromDocId != null) {
+            var affairId = csdkParam.fromDocId;
+            conferenceApi.initEdocMeeting(affairId, "4");
+        }
+
+        if (csdkParam.fromColId != null) {
+            var affairId = csdkParam.fromColId;
+            conferenceApi.initEdocMeeting(affairId, "1");
+        }
+        isFlow = checkConferenceIsFlow(formId);
+        reSetItemVariable(isFlow);
+        conferenceApi.changeButtons(isFlow);
+        conferenceApi.registerSelectPeople();
+        conferenceApi.initSelectObjData();
+        conferenceApi.setConferenceData(isFlow);
+
+        conferenceApi.registerFocusFunction();
+        conferenceApi.checkHasScheme();
+        csdk.event.on('fieldChanged', conferenceHandler);
+        //明细行添加完成监听
+        csdk.event.on('recordAdded', conferenceRecordAdded);
+        //明细行删除完成
+        csdk.event.on('recordDeleted', conferenceRecordDeleted);
+        //明细行复制完成
+        csdk.event.on('recordCopied', conferenceRecordCopied);
+        //开始不允许编辑
+        checkTextMeetAddress();
+        //  判断是否有领导日程插件，无则隐藏推送按钮
+        hasleaderSchedule();
+        setTimeout(function () {
+            if(document.getElementsByClassName("cap4-text is-one")[1] !== undefined) {
+                document.getElementsByClassName("cap4-text is-one")[1].style.display = "none";
+            }
+        },1000);
+        schemeEndDateDisable(1);
+        //隐藏会议状态字段
+        hideCap4Field(conferenceState);
+        //删除会议不需要的字段
+        removeContentIfPrint();
+    }else{
+        if(conferenceApiResources.isConferenceIssueRepositoryMain){
+            //如果是cap4议题库无流程表单，则隐藏上一页下一页，保存并修改下一条按钮
+            conferenceIssueRepositoryMain();
+            if (conferenceApiResources.isIssueRepositoryMainPlanView) {
+                //如果是议题库无流程表单的计划视图，则需要验证汇报单位是否有联络员
+                issueRepositoryMainPlanView();
+            } else {
+                issueType();
+                // 议题库表单过滤议题状态-审批中
+                $("#field0042_inner").click(function () {
+                    issueType();
+                });
+                $(".cap4-select__icon").click(function () {
+                    issueType();
+                });
+            }
+        }else {
+            if (conferenceApiResources.isIssueManagement) {
+                var hideButtons = _ctxPath + '/apps_res/conference/js/isIssueSelectPeopleCallback.js'+ _staticSuffix;
+                var hideButtonsQuote=document.createElement('script');
+                hideButtonsQuote.setAttribute('type', 'text/javascript');
+                hideButtonsQuote.setAttribute('src', hideButtons);
+                document.head.appendChild(hideButtonsQuote);
+                conferenceApi.hideProgrammeField(formId);
+            }
+        }
+    }
+	//判断是否是会议方案表单
+    if(conferenceApiResources.isConferenceScheme){
+        schemeEndDateDisable(0);
+        //字段改变监听事件
+        csdk.event.on('fieldChanged', conferenceSchemeHandler);
+        //明细行添加完成监听
+        csdk.event.on('recordAdded', conferenceRecordAdded);
+        //明细行删除完成
+        csdk.event.on('recordDeleted', conferenceRecordDeleted);
+    }
+	//是否是cap4议题库无流程表单
+    if(conferenceApiResources.isConferenceIssueRepositoryMain){
+        setTimeout(function () {
+            if(document.getElementsByClassName("cap4-text is-one")[0] !== undefined){
+                document.getElementsByClassName("cap4-text is-one")[0].style.display="none";
+            }
+        },1000);
+    }
+    isInitForFieldChange = 3;
+});
+//  判断是否有领导日程插件，无则隐藏推送按钮
+function hasleaderSchedule() {
+	if (!top.$.ctx.hasPlugin('leaderSchedule')) {
+		// 隐藏按钮和文字
+		$("#field0108_id").parents('td').prev('td').hide();
+		$("#field0108_id").hide();
+	}
+}
+
+// 议题库表单过滤议题状态-审批中
+function issueType() {
+	$("#field0042_scnt .cap4-scontent__item").each(function () {
+		if ('审批中' === $(this).text().trim()) {
+			$(this).remove();
+			return;
+		}
+	});
+
+}
+
+function removeContentIfPrint(){
+	if (top.location.href.indexOf('print/captPrintForm.jsp')) {
+		var obj = document.getElementsByClassName("cap4-text is-one")[0];
+		if(obj && obj.innerText.indexOf('存放会议方案ID')>-1){
+			$(obj).remove();
+		}
+	}
+}
+
+// calendarConflict.js
+/**
+ * 弹出日程冲突信息（日程，会议，领导日程）
+ * @type {{}}
+ * id : 业务id
+ * startDate ：开始时间（时间戳）
+ * endDate ： 结束时间（时间戳）
+ * otherID : 冲突人员（id|type "-1|Member"）
+ * module : 模块
+ * callback : 点击继续发送的回调
+ */
+var calendarConflict = {};
+(function(ctx){
+    ctx.show = function(options){
+        var params = {
+            id : -1,
+            startDate : new Date().getTime(),
+            endDate : new Date().getTime(),
+            otherID : -1,
+            module : 'calendar'
+        };
+
+        $.extend(params,options);
+        callBackendMethod("messageConflictApi","getConflictData",params,{
+            success : function(ret){
+                if(ret.length > 0){
+                    var dialog = $.dialog({
+                        id : "messageConflict",
+                        url : _ctxPath +"/messageConflict.do?method=messageConflict"+ CsrfGuard.getUrlSurffix(),
+                        width : 800,
+                        height : 450,
+                        targetWindow : getCtpTop(),
+                        transParams : {
+                            data : ret
+                        },
+                        closeParam: {
+                            show: true,
+                            autoClose: true,
+                            handler: function() {
+                                if(typeof options.cancelFunc === 'function'){
+                                    options.cancelFunc.apply();
+                                }
+                            }
+                        },
+                        title : "冲突提醒",
+                        buttons : [{
+                            id : "sure",
+                            isEmphasize : true,
+                            text : $.i18n('calendar.event.create.dialog.sure'),
+                            handler : function() {
+                                dialog.close();
+                                if(typeof options.callback === 'function'){
+                                    options.callback.apply();
+                                }
+                            }
+                        }, {
+                            id : "cancel",
+                            text : $.i18n('common.button.cancel.label'),
+                            handler : function() {
+                                dialog.close();
+                                if(typeof options.cancelFunc === 'function'){
+                                    options.cancelFunc.apply();
+                                }
+                            }
+                        } ]
+                    });
+                }else{
+                    if(typeof options.callback === 'function'){
+                        options.callback.apply();
+                    }
+                }
+            },
+            error : function(){
+                $.alert("An error occurred, update fail!");
+            }
+        });
+    };
+
+})(calendarConflict);
+//calendarConflict.js end
+// conference.js
+var excludeElementsfield0010 = [];
+var excludeElementsfield0012 = [];
+var excludeElementsfield0014 = [];
+var excludeElementsfield0015 = [];
+var excludeElementsfield0019 = [];
+var excludeElementsfield0020 = [];
+var excludeElementsfield0021 = [];
+var excludeElements = [];
+var excludeElementOrgs = [];
+
+var emecc = 'field0010';//主持人
+var promoter = 'field0012';//承办人
+var recoder = 'field0014';//记录人
+var informer = 'field0015';//告知人
+var attendees = 'field0019';//主表出席人员
+var attend = 'field0020';//主表列席人员
+var inTheUnit = 'field0021';//主表列席单位
+var meetAddress = 'field0007';// 会议地点
+var meetStartTime = 'field0008';// 会议开始时间
+var meetEndTime = 'field0009';// 会议结束时间
+var beforeTime = 'field0088';//提前提醒时间 enumID
+var signRemindTime = 'field0078';//签到提前提醒时间
+var receiptRemindTime = 'field0089';//回执提前提醒时间
+var titleField = 'field0095';//会议标题
+var conferenceState = 'field0093';
+var textMeetAddress = 'field0111';//文本地点
+var issueEstimatedTime = 'field0112';//议题预计时长字段
+var isflow = false;//会议通知有流程无流程
+var formType = 1;//会议通知表单类型字段
+var openFromProgramFirst = false;
+var programmeColSummaryId = '';
+var conferenceApi = {
+
+    isConferenceForm: function(){
+        var from = GetQueryString('isConference');
+        return from == 'true';
+    },
+    changeButtons: function(isFlow){
+        var allParams = csdk.core.getMetaData();
+        if(typeof(allParams.type) != 'undefined' && allParams.type == 'create' && !isFlow){
+            $("section[class='cap4-headers']").conferenceWait("cap4-headers", function () {
+                csdk.core.hideToolbar();
+                try{
+                    //把初始化的记录人添加进去
+                    var opts = {fieldId: recoder};
+                    var infoData = csdk.core.getFieldData(opts);
+                    excludeElementsfield0014.push(infoData.showValue2);
+                    //保存待发按钮
+                    var buttonDiv = document.createElement('div');
+                    var span = document.createElement('span');
+                    span.innerHTML = $.i18n('common.toolbar.savesend.label');
+                    buttonDiv.className = 'cap4-headers__btn normal cap4-conference-btn';
+                    buttonDiv.style.borderColor = 'rgb(212, 212, 212)';//rgb(31, 133, 236)
+                    buttonDiv.appendChild(span);
+                    buttonDiv.onmouseover = function(){
+                        this.style.borderColor = 'rgb(31, 133, 236)';
+                    };
+                    buttonDiv.onmouseout = function(){
+                        this.style.borderColor = 'rgb(212, 212, 212)';
+                    };
+                    buttonDiv.onclick = function(){
+                        if(!checkRoomOnlyOne()){
+                            return;
+                        }
+                        if(!validateMeetingRoom()){
+                            return;
+                        }
+                        csdk.core.setFieldData({
+                            fieldId: conferenceState,
+                            fieldData: {
+                                value: 3,
+                                showValue: '',
+                                showValue2: ''
+                            }
+                        });
+                        csdk.core.saveForm({
+                            sucCallback: function(){
+                            },
+                            errCallback: function(){
+                                console.log(' save fail');
+                            }
+                        });
+                    };
+
+                    //发送按钮
+                    var buttonDiv1 = document.createElement('div');
+                    var span1 = document.createElement('span');
+                    span1.innerHTML = $.i18n('common.toolbar.send.label');
+                    buttonDiv1.className = 'cap4-headers__btn normal cap4-conference-btn conference-save-close';
+                    buttonDiv1.style.borderColor = 'rgb(212, 212, 212)';//rgb(31, 133, 236)
+                    buttonDiv1.appendChild(span1);
+                    buttonDiv1.onmouseover = function(){
+                        this.style.borderColor = 'rgb(31, 133, 236)';
+                    };
+                    buttonDiv1.onmouseout = function(){
+                        this.style.borderColor = 'rgb(212, 212, 212)';
+                    };
+                    buttonDiv1.onclick = function(){
+                        if(!checkRoomOnlyOne()){
+                            return;
+                        }
+                        if(!validateMeetingRoom()){
+                            return;
+                        }
+                        validateConflict(function(){
+                            csdk.core.setFieldData({
+                                fieldId: conferenceState,
+                                fieldData: {
+                                    value: 0,
+                                    showValue: '',
+                                    showValue2: ''
+                                }
+                            });
+                            csdk.core.saveForm({
+                                sucCallback: function(){
+
+                                },
+                                errCallback: function(){
+                                    console.log(' save fail');
+                                }
+                            });
+                        });
+                    };
+                    //取消按钮
+                    var buttonDiv2 = document.createElement('div');
+                    var span2 = document.createElement('span');
+                    span2.innerHTML = $.i18n('common.button.cancel.label');
+                    buttonDiv2.className = 'cap4-headers__btn normal cap4-conference-btn';
+                    buttonDiv2.style.borderColor = 'rgb(212, 212, 212)';//rgb(31, 133, 236)
+                    buttonDiv2.appendChild(span2);
+                    buttonDiv2.onmouseover = function(){
+                        this.style.borderColor = 'rgb(31, 133, 236)';
+                    };
+                    buttonDiv2.onmouseout = function(){
+                        this.style.borderColor = 'rgb(212, 212, 212)';
+                    };
+                    buttonDiv2.onclick = function(){
+                        csdk.core.cancel();
+                    };
+                    var toolbarHtml =
+                        "<div class=\"cap4-form__opera\">" +
+                        "<div class=\"cap4-form__head\">" +
+                        "<section class=\"cap4-headers\">"+
+                        "</section>" +
+                        "</div>" +
+                        "</div>";
+                    $("#mineFormPage").prepend(toolbarHtml);
+                    setTimeout(function(){
+                        $("#mineFormPage").css("padding-top", "50px");
+                    },500);
+                    $('.cap4-headers')[0].appendChild(buttonDiv1);
+                    $('.cap4-headers')[0].appendChild(buttonDiv);
+                    $('.cap4-headers')[0].appendChild(buttonDiv2);
+                }catch(ex){
+                    console.log(ex);
+                }
+            },5,50);
+        }
+    },
+    setConferenceData:function(isFlow){
+        setFlowConferenceNoticeData(isFlow);
+    },
+    hideProgrammeField:function(formId){
+        $("#field0102_id").hide();
+        $("#field0110_id").hide();
+    },
+    registerFocusFunction: function(){
+        var input = $("#"+textMeetAddress+"_id").find("input")[0];
+        $(input).focus(function () {
+            var meetAddress = csdk.core.getFieldData({fieldId: "field0007"});
+            if(meetAddress.value !=''){
+                $.messageBox({
+                    'type': 100,
+                    'msg': "手动输入会议地点,将清空会议室占用",
+                    close_fn: function(){
+
+                    },
+                    buttons: [{
+                        id: 'btnok',
+                        text: $.i18n('common.button.ok.label'),
+                        handler: function () {
+                            csdk.core.setFieldData({fieldId:"field0007",fieldData:{showValue:'',value:'',valueId:''}});
+                            var room = window["feild_4731554986879239094"].instance.field0007__;
+                            if(typeof(room) != "undefined" && room != null){
+                                room.selectedRoomApps = [];
+                            }
+                        }
+                    }]
+                });
+            }
+        });
+    },
+    // 各类校验整合
+    getConferenceApiResources: function (formId, viewId) {
+        console.log("getConferenceApiResources formId: "+formId+", viewId: "+viewId);
+        var params = {
+            formId: formId,
+            viewId: viewId
+        };
+        var conferenceUrl = _ctxPath + '/rest/conferenceResource/getConferenceApiResources';
+        $.ajax({type: 'POST',
+            async: false,
+            url: conferenceUrl,
+            dataType: 'json',
+            contentType: 'application/json;charset=utf-8',
+            data: JSON.stringify(params),
+            success: function(result) {
+                conferenceApiResources = result.data;
+            }
+        });
+    },
+    isConferenceByTemplate: function (formId,callback) {
+        var flag = false;
+        var params = { formId: formId };
+        var conferenceUrl = _ctxPath + '/rest/conferenceResource/isConferenceBiz';
+        $.ajax({type: 'POST',
+            async: false,
+            url: conferenceUrl,
+            dataType: 'json',
+            contentType: 'application/json;charset=utf-8',
+            data: JSON.stringify(params),
+            success: function(result) {
+                if(result != '' ) {
+                    flag = result.data;
+                }
+                if(typeof callback == "function"){
+                    callback(flag);
+                }
+            }
+        });
+        return flag;
+    },    // 检查是否是有流程表单
+    isIssueManagement: function (formId,callback) {
+        var flag = false;
+        var params = { formId: formId };
+        var conferenceUrl = _ctxPath + '/rest/conferenceResource/isIssueManagement';
+        $.ajax({type: 'POST',
+            async: false,
+            url: conferenceUrl,
+            dataType: 'json',
+            contentType: 'application/json;charset=utf-8',
+            data: JSON.stringify(params),
+            success: function(result) {
+                if(result != '' ) {
+                    flag = result.data;
+                }
+                if(typeof callback == "function"){
+                    callback(flag);
+                }
+            }
+        });
+        return flag;
+    },
+    isConferenceIssueRepositoryMain: function (formId,callback) {
+        var flag = false;
+        var conferenceUrl = _ctxPath + '/rest/issueBaseResource/isConferenceIssueRepositoryMain';
+        conferenceUrl += "?formId=" + formId;
+        $.ajax({type: 'GET',
+            async: false,
+            url: conferenceUrl,
+            dataType: 'json',
+            contentType: 'application/json;charset=utf-8',
+            success: function(result) {
+                if(result != '' ) {
+                    flag = result.data;
+                }
+                if(typeof callback == "function"){
+                    callback(flag);
+                }
+            }
+        });
+        return flag;
+    },
+    isConferenceScheme: function (formId,callback) {
+        var flag = false;
+        var params = { formId: formId };
+        var conferenceUrl = _ctxPath + '/rest/conferenceResource/isConferenceScheme';
+        $.ajax({type: 'POST',
+            async: false,
+            url: conferenceUrl,
+            dataType: 'json',
+            contentType: 'application/json;charset=utf-8',
+            data: JSON.stringify(params),
+            success: function(result) {
+                if(result != '' ) {
+                    flag = result.data;
+                }
+                if(typeof callback == "function"){
+                    callback(flag);
+                }
+            }
+        });
+        return flag;
+    },
+    isIssueRepositoryMainPlanView: function (formId,viewId) {
+        var flag = false;
+        var conferenceUrl = _ctxPath + '/rest/issueBaseResource/isIssueRepositoryMainPlanView';
+        conferenceUrl += "?formId=" + formId;
+        conferenceUrl += "&viewId=" + viewId;
+        $.ajax({type: 'GET',
+            async: false,
+            url: conferenceUrl,
+            dataType: 'json',
+            contentType: 'application/json;charset=utf-8',
+            success: function(result) {
+                if(result != '' ) {
+                    flag = result.data;
+                }
+            }
+        });
+        return flag;
+    },
+    registerSelectPeople: function () {
+        // 注册平台方法，自己封装选人参数
+        csdk.extends.selectOrg = function(params){
+            params.fieldName =  params.fieldObj.id;
+            var type = conferenceIsNeedCustom(params.fieldName);
+            if(params.selectType.indexOf('Member') > -1 && params.fieldObj.display != '汇报人'){//汇报人员做处理
+                conferencePushDataToExclude('Member', params.fieldName);
+                params.excludeElements = excludeElements.join(',');
+                excludeElements = [];
+            }else if(params.fieldObj.display != '汇报单位' && params.fieldObj.display != '汇报人'){//汇报人员和汇报单位做处理
+                conferencePushDataToExclude('Account', params.fieldName);
+                params.excludeElements = excludeElementOrgs.join(',');
+                excludeElementOrgs = [];
+            }
+            if(params.fieldObj.display == '议题列席单位'){
+                type = 2;
+            }
+            if(type == 1 || type == 2){
+                params.callback = conferenceSelectPeopleCallback;
+            }
+            $.selectPeople(params);
+        };
+    },
+    initSelectObjData: function(){
+        initSelectObjData();
+    },
+    initEdocMeeting: function(affairId, moduleType) {
+        meetingAjax.sendAjax({
+            managerName: 'meetingAjaxManager',
+            managerMethod: 'getForwardModule',
+            data: {
+                moduleType: moduleType,
+                affairId: affairId
+            },
+            success: function (data) {
+                var subject = data.subject;
+                var nameStr = data.confereesName;
+                if (moduleType == '1') {
+                    loadCollAttsLocal(affairId, subject);
+                } else if (moduleType == '4') {
+                    loadAttsLocal(affairId, subject);
+                }
+                var filedData;
+                if (nameStr != null && nameStr.trim() != '') {
+                    var srcIdStr = data.conferees;
+                    var idStr = srcIdStr.replace(/Member\|/g, '');
+
+                    filedData = [{
+                        fieldId: attendees,
+                        fieldData: {
+                            value: idStr, //数据值，存入数据库中的value值
+                            showValue: nameStr, //字段渲染在页面上的显示值，通常是经过format后的值
+                            type: 'multimember',
+                            showValue2: srcIdStr
+                        }
+                    },
+                        {
+                            fieldId: titleField,
+                            fieldData: {
+                                value: subject, //数据值，存入数据库中的value值
+                                display: subject //字段渲染在页面上的显示值，通常是经过format后的值
+                            }
+                        }
+                    ];
+                } else {
+                    filedData = [
+                        {
+                            fieldId: titleField,
+                            fieldData: {
+                                value: subject, //数据值，存入数据库中的value值
+                                display: subject //字段渲染在页面上的显示值，通常是经过format后的值
+                            }
+                        }
+                    ];
+                }
+                //同时设置多个字段值
+                csdk.core.setFieldData(filedData);
+
+            }
+        });
+
+        meetingAjax.sendAjax({
+            managerName: 'meetingAjaxManager',
+            managerMethod: 'meetingInfo',
+            data: {
+                meetingId: '',
+                templateId: ''
+            },
+            success: function (data) {
+                var useId = data.currentUser.id;
+                var userName = data.currentUser.name;
+                var data = [{
+                    fieldId: recoder,
+                    fieldData: {
+                        value: useId, //数据值，存入数据库中的value值
+                        showValue: userName, //字段渲染在页面上的显示值，通常是经过format后的值
+                        type: 'member',
+                        showValue2: ('Member|' + useId)
+                    }
+                }];
+                //同时设置多个字段值
+                csdk.core.setFieldData(data);
+            }
+        });
+    },
+
+    /**
+     * 时间联动公共计算方法
+     * @param data 数据列表
+     * @param meetStartTime 会议开始时间
+     * @param formType 表单类型：0-会议方案 | 1-无流程会议通知签发单 | 2-有流程会议通知签发单
+     * @returns {{}|*[]}
+     */
+    timeRecount: function (data, meetStartTime, formType) {
+        var issueExpectedTime; // 议题预计时长Key
+
+        if (formType === 0) {
+            // 会议方案
+            issueExpectedTime = 'field0008';
+        } else if (formType === 1) {
+            // 无流程会议通知签发单
+            issueExpectedTime = 'field0112';
+        } else if (formType === 2) {
+            // 有流程会议通知签发单
+            issueExpectedTime = 'field0105';
+        } else {
+            return {};
+        }
+
+        var result = [];
+        var expectedTime = 0; // 预计时长
+        var startTime; // 议题开始时间
+        var perStartTime; // 上一个议题开始时间
+
+        for (var i = 0; i < data.length; i++) {
+            var item = data[i];
+            var issueTime = {};
+            var recordId = item["id"]; // 获取记录ID
+            expectedTime = item[issueExpectedTime]; // 获取预计时长
+
+            // 设置议题开始时间
+            if (perStartTime) {
+                // 如果上一个议题有结束时间则使用该时间为新议题开始时间
+                startTime = perStartTime;
+            } else if (meetStartTime) {
+                // 如果没有上一个议题结束时间则取会议时间
+                startTime = meetStartTime;
+            } else {
+                // 如果都没有就是空串
+                startTime = "";
+            }
+
+            // 计算议题结束时间
+            var endTime = this.getEndTime(startTime, expectedTime);
+            issueTime["id"] = recordId;
+            issueTime["startTime"] = startTime;
+            issueTime["endTime"] = endTime;
+            result.push(issueTime);
+
+            // 下一议题开始时间等于上一议题结束时间
+            perStartTime = endTime;
+        }
+
+        return result;
+    },
+
+    /**
+     * 获取结束时间
+     * @param startTime 开始时间
+     * @param expectedTime 预计时长
+     * @returns {*} 结束时间
+     */
+    getEndTime: function (startTime, expectedTime) {
+        if (!startTime) {
+            return "";
+        }
+
+        if (!expectedTime) {
+            expectedTime = 0;
+        }
+
+        var startTimestamp = new Date(startTime.replace(/-/g, '/')).getTime();
+        var endTimestamp = startTimestamp + (expectedTime * 60 * 1000);
+        return new Date(endTimestamp).format('yyyy-MM-dd HH:mm');
+    },
+    /**
+     * 判断是否启用了会议方案
+     */
+    checkHasScheme:function(){
+    	var enableScheme = GetQueryString('enableScheme');
+        if(enableScheme!=null&&enableScheme != 'true'){
+        	if(document.getElementsByClassName("cap-icon-zhubiaoxuanzeqi")[0] !== undefined){
+				document.getElementsByClassName("cap-icon-zhubiaoxuanzeqi")[0].style.display="none";
+			}
+        }
+    }
+};
+
+//js手动将公文作为附件上传
+function loadAttsLocal(affairId, subject){
+    var createDate = new Date().format('yyyy-MM-dd HH:mm:ss');
+    var att={
+        canFavourite: true,
+        category: '1',
+        createDate: createDate,
+        description: affairId,
+        extReference: '',
+        extSubReference: '',
+        extension: 'edoc',
+        fileUrl: affairId,
+        fileUrl2: affairId,
+        filename: subject,
+        icon: 'edoc.gif',
+        isCanTransform: false,
+        isShowImg: false,
+        mimeType: 'edoc',
+        needClone: false,
+        onlineView: false,
+        reference: '',
+        showArea: 'Doc1',
+        size: '0',
+        subReference: 'Doc1',
+        type: '2'
+    };
+
+    var obj = null;
+    if (window.thirdPartyFormAPI.getFormData().formsons['front_formson_4'] == null) {
+        for(var key in window.thirdPartyFormAPI.getFormData().formmains) {
+            if (key != null && key != '' && window.thirdPartyFormAPI.getFormData().formmains[key].field0092 != null) {
+                obj = window.thirdPartyFormAPI.getFormData().formmains[key].field0092;
+                break;
+            }
+        }
+    } else {
+        obj = window.thirdPartyFormAPI.getFormData().formsons['front_formson_4'].records[0].lists['field0049'];
+    }
+    obj.attachmentInfo.attachmentInfos.push(att);
+    var categoryType = 'edoc';
+    obj.value.push({name: subject,
+        size: 1,
+        type: categoryType});
+
+    var attachments = [];
+    attachments.push(att);
+    var o = {
+        'subType': 'document',
+        'attachments': attachments,
+        'reference': obj.attachmentInfo.baseAttachmentInfo.reference,
+        'subReference': obj.attachmentInfo.baseAttachmentInfo.subReference,
+        'baseAttachmentInfo': obj.attachmentInfo.baseAttachmentInfo,
+        'formMasterId': window.thirdPartyFormAPI.getFormData().formData.content.contentDataId
+    };
+
+    //上传文件
+    $.ajax({
+        type: 'post',
+        url: _ctxPath+'/rest/cap4/form/addOrDelAttachment',
+        contentType: 'application/json;charset=UTF-8',
+        data: JSON.stringify(o),
+        success: function (res) {  //成功
+            console.log(res);
+        },
+        error: function (res) {  //失败
+            console.log(res);
+        }
+    });
+}
+
+//有方案新建通知的时候 需要把附件再上传一次(复制附件动作必须要有)
+function loadAttsByNewNotification(rowDatas, isMasterAttr) {
+    if(rowDatas.length != 0){
+        for(var i=0;i<rowDatas.length;i++){
+            var fieldAtts = rowDatas[i].fieldData.atts;
+            if( fieldAtts != null && fieldAtts.length != 0){
+                var fieldId = rowDatas[i].fieldId;
+                var recordId = rowDatas[i].recordId;
+                var obj = null;
+                if (isMasterAttr) {
+                    for (var i in window.thirdPartyFormAPI.getFormData().formmains) {
+                        var formmainObj = window.thirdPartyFormAPI.getFormData().formmains[i];
+                        if (typeof formmainObj.field0091 != "undefined") {
+                            obj = formmainObj.field0091;
+                            break;
+                        }
+                    }
+                }else{
+                    var records = window.thirdPartyFormAPI.getFormData().formsons['front_formson_4'].records;
+                    for(var j=0;j<records.length;j++){
+                        if(records[j].recordId == recordId){
+                            obj = records[j].lists[fieldId];
+                        }
+                    }
+                }
+                if (obj == null) {
+                    console.error("上传资料失败");
+                    return;
+                }
+                var o = {
+                    'subType': 'document',
+                    'attachments': fieldAtts,
+                    'reference': obj.attachmentInfo.baseAttachmentInfo.reference,
+                    'subReference': obj.attachmentInfo.baseAttachmentInfo.subReference,
+                    'baseAttachmentInfo': obj.attachmentInfo.baseAttachmentInfo,
+                    'formMasterId': window.thirdPartyFormAPI.getFormData().formData.content.contentDataId
+                };
+                //上传文件
+                $.ajax({
+                    type: 'post',
+                    url: _ctxPath+'/rest/cap4/form/addOrDelAttachment',
+                    contentType: 'application/json;charset=UTF-8',
+                    data: JSON.stringify(o),
+                    success: function (res) {  //成功
+                        console.log(res);
+                    },
+                    error: function (res) {  //失败
+                        console.log(res);
+                    }
+                });
+            }
+        }
+
+    }
+}
+//js手动将公文作为附件上传
+function loadCollAttsLocal(affairId, subject){
+    var createDate = new Date().format('yyyy-MM-dd HH:mm:ss');
+    var att={
+        canFavourite: true,
+        category: '1',
+        createDate: createDate,
+        description: affairId,
+        extension: 'collaboration',
+        fileUrl: affairId,
+        fileUrl2: affairId,
+        filename: subject,
+        icon: 'collaboration.gif',
+        isCanTransform: false,
+        isShowImg: false,
+        mimeType: 'collaboration',
+        needClone: false,
+        onlineView: false,
+        showArea: 'Doc1',
+        size: '0',
+        subReference: 'Doc1',
+        type: '2'
+    };
+
+    var obj = null;
+    if (window.thirdPartyFormAPI.getFormData().formsons['front_formson_4'] == null) {
+        for(var key in window.thirdPartyFormAPI.getFormData().formmains) {
+            if (key != null && key != '' && window.thirdPartyFormAPI.getFormData().formmains[key].field0092 != null) {
+                obj = window.thirdPartyFormAPI.getFormData().formmains[key].field0092;
+                break;
+            }
+        }
+    } else {
+        //CAP4的formRendered事件有问题，可能会获取不到records，推不动CAP4的大佬们，这里做延时处理
+        try{
+            obj = window.thirdPartyFormAPI.getFormData().formsons['front_formson_4'].records[0].lists['field0049'];
+        }catch (e) {
+            console.log("获取重复表数据失败，50ms后重试");
+            setTimeout(function(){
+                loadCollAttsLocal(affairId,subject);
+            },50);
+            return;
+        }
+    }
+    obj.attachmentInfo.attachmentInfos.push(att);
+    var categoryType = 'collaboration';
+    obj.value.push({name: subject,
+        size: 1,
+        type: categoryType});
+
+    var attachments = [];
+    attachments.push(att);
+    var o = {
+        'subType': 'document',
+        'attachments': attachments,
+        'reference': obj.attachmentInfo.baseAttachmentInfo.reference,
+        'subReference': obj.attachmentInfo.baseAttachmentInfo.subReference,
+        'baseAttachmentInfo': obj.attachmentInfo.baseAttachmentInfo,
+        'formMasterId': window.thirdPartyFormAPI.getFormData().formData.content.contentDataId
+    };
+
+    //上传文件
+    $.ajax({
+        type: 'post',
+        url: _ctxPath+'/rest/cap4/form/addOrDelAttachment',
+        contentType: 'application/json;charset=UTF-8',
+        data: JSON.stringify(o),
+        success: function (res) {  //成功
+            console.log(res);
+        },
+        error: function (res) {  //失败
+            console.log(res);
+        }
+    });
+}
+
+function conferenceSelectPeopleCallback(ret, options){
+    var result = ret.obj;
+    var ids = '';
+    var names = '';
+
+    if(options.selectType.indexOf('Account') > -1){
+        var params = {
+            selectValue: ret.value,
+            fieldName: options.fieldName
+        };
+        var msg = checkContactRole(params);
+        if(msg&&!msg.canChoose){
+
+            $.messageBox({
+                'type': 100,
+                'msg': msg.error,
+                buttons: [{
+                    id: 'btnok',
+                    text: $.i18n('common.button.ok.label'),
+                    handler: function () {
+
+                    }
+                }]
+            });
+            //			conferenceTip(, options.fieldObj);
+            for(var i= 0, len=msg.cantChoose.length;i<len;i++){
+                ret.value = ret.value.replace(msg.cantChoose[i], '');
+            }
+            return true;//不用关闭选人界面
+        }
+        conferenceSelectValue(options.fieldName, ret.value.split(','));
+    }
+    result.forEach(function(v){
+        if(ret.value.indexOf(v.id)!=-1){
+            if (ids !== '') {
+                ids += ',';
+            }
+            ids += v.id;
+            if (names !== '') {
+                names += ',';
+            }
+            names += v.name;
+        }
+    });
+    csdk.core.setFieldData({
+        fieldId: options.fieldObj.id,
+        tableName: options.fieldObj.tableName,
+        recordId: options.fieldObj.recordId,
+        fieldData: {
+            value: ids,
+            showValue: names,
+            showValue2: ret.value
+        }
+    });
+}
+function setFlowConferenceNoticeData(type){
+    var programmeColSummaryId= sessionStorage.getItem('programmeColSummaryId');
+    if(programmeColSummaryId){
+        var url;
+        if(type){
+            //有流程
+            url = _ctxPath + '/rest/conferenceDashboardResource/programmeToFLowConference?colSummaryId='+programmeColSummaryId;
+        }else {
+            //无流程
+            url = _ctxPath + '/rest/conferenceDashboardResource/programmeToUnFLowConference?colSummaryId='+programmeColSummaryId;
+        }
+        openFromProgramFirst = true;//打开方式来自方案
+        // sessionStorage.removeItem('programmeColSummaryId');
+        $.ajax({type: 'GET',
+            async: false,
+            url: url,
+            dataType: 'json',
+            contentType: 'application/json;charset=utf-8',
+            success: function(result) {
+                if(result.code === 0 && result.data ) {
+                    //设置附件可见
+                    var hasMasterAttr = false;
+                    result.data.master.forEach(function (item){
+                        if(typeof (item.fieldData.atts) != "undefined"){
+                            item.fieldData.atts.forEach(function (e1){
+                                e1['canBrowse'] = "1";
+                                hasMasterAttr = true;
+                            })
+
+                        }
+                    })
+                    //设置主表
+                    csdk.core.setFieldData(result.data.master);
+                    if (hasMasterAttr) {
+                        loadAttsByNewNotification(result.data.master,hasMasterAttr);
+                    }
+                    //设置明细表
+                    var subRowData = result.data.sub;
+                    var newSubRowData =[];
+                    var records=[];
+                    for(var i=0;i<subRowData.length;i++){
+                        var row=subRowData[i];
+                        var firstRow = subRowData[0];
+                        var tableName = row[0].tableName; //在明细表formson_001末尾添加一行空行
+                        var curRecordId='';
+                        if(i==0){
+                            setTimeout(function () {
+                                dt=csdk.core.getSubmitData();//重新获取明细表第一行的recordid
+                                curRecordId = dt[tableName][0].id;
+                                for(var k=0;k<firstRow.length;k++){
+                                    var col=firstRow[k];
+                                    //delete col.fieldData.display;
+                                    //delete col.fieldData.atts;
+
+                                    col.recordId=curRecordId;
+                                }
+                                for(var j=0;j<firstRow.length;j++){
+                                    if(typeof (firstRow[j].fieldData.atts) != "undefined"){
+                                        for(var n=0;n<firstRow[j].fieldData.atts.length;n++){
+                                            firstRow[j].fieldData.atts[n]['canBrowse'] = "1";
+                                        }
+                                    }
+                                }
+                                csdk.core.setFieldData(firstRow);
+                                loadAttsByNewNotification(firstRow);
+                            }, 300);
+                        }else{
+                            newSubRowData.push(row);
+                            records.push({});
+                        }
+
+                    }
+                    if(records.length >0){
+                        var opts = {
+                            tableName: tableName,
+                            posRecordId: null,
+                            records: records
+                        };
+                        csdk.core.addRecord(opts, function(err, newRecord){
+                            if (err) {
+                                //添加失败
+                                return;
+                            }
+                            var curRecordId = '';
+                            var newRows = [];
+                            for(var i=0;i<newRecord.length;i++){
+                                curRecordId = newRecord[i];
+                                for(var k=0;k<newSubRowData[i].length;k++){
+                                    var col=newSubRowData[i][k];
+                                    col.recordId=curRecordId;
+                                    if(typeof (col.fieldData.atts) != "undefined"){
+                                        for(var n=0;n<col.fieldData.atts.length;n++){
+                                            col.fieldData.atts[n]['canBrowse'] = "1";
+                                        }
+                                    }
+                                    newRows.push(col);
+                                }
+                            }
+                            //添加成功，取得新记录的id
+                            csdk.core.setFieldData(newRows);
+                            loadAttsByNewNotification(newRows);
+                        });
+                    }
+                }
+            }});
+    }
+
+}
+
+function checkConferenceIsFlow (formId) {
+    var flag = false;
+    var params = { formId: formId };
+    var conferenceUrl = _ctxPath + '/rest/conferenceResource/isFlowConference';
+    $.ajax({type: 'POST',
+        async: false,
+        url: conferenceUrl,
+        dataType: 'json',
+        contentType: 'application/json;charset=utf-8',
+        data: JSON.stringify(params),
+        success: function(result) {
+            if(result.code === 1 && result.data ) {
+                flag = result.data;
+            }
+        }
+    });
+    return flag;
+}
+
+function reSetItemVariable(isflow) {
+    if(isflow){
+        textMeetAddress= 'field0104';
+        issueEstimatedTime = 'field0105';
+        formType = 2;
+    }
+}
+
+function checkContactRole(params){
+    var msg = '';
+    var url = _ctxPath + '/rest/conferenceResource/checkContactRole';
+    $.ajax({ type: 'POST', async: false,
+        url: url,
+        dataType: 'json',
+        contentType: 'application/json;charset=utf-8',
+        data: JSON.stringify(params),
+        success: function(result){
+            msg = result.data;
+        }
+    });
+    return msg;
+}
+function initSelectObjData() {
+    initPerFieldData(emecc);
+    initPerFieldData(promoter);
+    initPerFieldData(recoder);
+    initPerFieldData(informer);
+    initPerFieldData(attend);
+    initPerFieldData(attendees);
+    initPerFieldData(inTheUnit);
+}
+
+function initPerFieldData(fieldName) {
+    var opts = {fieldId: fieldName};
+    var data = csdk.core.getFieldData(opts);
+    var oldValue = data.showValue2.split(',');
+    if(oldValue[0] != ''){
+        conferenceSelectValue(fieldName, oldValue);
+    }
+}
+function conferenceSelectValue(fieldName, newValue) {
+    if(emecc.indexOf(fieldName) > -1){
+        excludeElementsfield0010 = [];
+        for(var i=0 ; i<newValue.length ; i++){
+            excludeElementsfield0010.push(newValue[i]);
+        }
+    }else if(promoter.indexOf(fieldName) > -1){
+        excludeElementsfield0012 = [];
+        for(var i=0 ; i<newValue.length ; i++){
+            excludeElementsfield0012.push(newValue[i]);
+        }
+    }else if(recoder.indexOf(fieldName) > -1){
+        excludeElementsfield0014 = [];
+        for(var i=0 ; i<newValue.length ; i++){
+            excludeElementsfield0014.push(newValue[i]);
+        }
+    }else if(informer.indexOf(fieldName) > -1){
+        excludeElementsfield0015 = [];
+        for(var i=0 ; i<newValue.length ; i++){
+            excludeElementsfield0015.push(newValue[i]);
+        }
+    }else if(attendees.indexOf(fieldName) > -1){
+        excludeElementsfield0019 = [];
+        for(var i=0 ; i<newValue.length ; i++){
+            excludeElementsfield0019.push(newValue[i]);
+        }
+    }else if(attend.indexOf(fieldName) > -1){
+        excludeElementsfield0020 = [];
+        for(var i=0 ; i<newValue.length ; i++){
+            excludeElementsfield0020.push(newValue[i]);
+        }
+    }else if(inTheUnit.indexOf(fieldName) > -1){
+        excludeElementsfield0021 = [];
+        for(var i=0 ; i<newValue.length ; i++){
+            excludeElementsfield0021.push(newValue[i]);
+        }
+    }
+}
+
+function getConferenceExcludeElementsfieldValue(fieldName) {
+    if(emecc.indexOf(fieldName) > -1){
+        return excludeElementsfield0010;
+    }else if(promoter.indexOf(fieldName) > -1){
+        return excludeElementsfield0012;
+    }else if(recoder.indexOf(fieldName) > -1){
+        return excludeElementsfield0014;
+    }else if(informer.indexOf(fieldName) > -1){
+        return excludeElementsfield0015;
+    }else if(attendees.indexOf(fieldName) > -1){
+        return excludeElementsfield0019;
+    }else if(attend.indexOf(fieldName) > -1){
+        return excludeElementsfield0020;
+    }else if(inTheUnit.indexOf(fieldName) > -1){
+        return excludeElementsfield0021;
+    }
+}
+
+function conferencePushDataToExclude(type, fileName) {
+    if(type == 'Member'){
+        if(emecc != fileName){
+            for(var i = 0 ; i<excludeElementsfield0010.length ; i++){
+                excludeElements.push(excludeElementsfield0010[i]);
+            }
+        }
+        if(promoter != fileName){
+            for(var i = 0 ; i<excludeElementsfield0012.length ; i++){
+                excludeElements.push(excludeElementsfield0012[i]);
+            }
+        }
+        if(recoder != fileName){
+            for(var i = 0 ; i<excludeElementsfield0014.length ; i++){
+                excludeElements.push(excludeElementsfield0014[i]);
+            }
+        }
+        if(informer != fileName){
+            for(var i = 0 ; i<excludeElementsfield0015.length ; i++){
+                excludeElements.push(excludeElementsfield0015[i]);
+            }
+        }
+        if(attendees != fileName){
+            for(var i = 0 ; i<excludeElementsfield0019.length ; i++){
+                excludeElements.push(excludeElementsfield0019[i]);
+            }
+        }
+        if(attend != fileName){
+            for(var i = 0 ; i<excludeElementsfield0020.length ; i++){
+                excludeElements.push(excludeElementsfield0020[i]);
+            }
+        }
+        return excludeElements;
+    }else if(type == 'Account' || type == 'Department'){
+        if(inTheUnit != fileName){
+            for(var i = 0 ; i<excludeElementsfield0021.length ; i++){
+                excludeElementOrgs.push(excludeElementsfield0021[i]);
+            }
+        }
+        return excludeElementOrgs;
+    }
+}
+
+function conferenceIsNeedCustom(fileName) {
+    switch (fileName) {
+        case emecc: return 1;
+        case promoter: return 1;
+        case recoder: return 1;
+        case informer: return 1;
+        case attendees: return 1;
+        case attend: return 1;
+        case inTheUnit: return 2;
+        default:return 3;
+    }
+}
+function checkStartTime(item,formType) {
+    if(item.value == ''){
+        return false;
+    }
+    var formSonTableName = null;
+    var needChangeTimeField1 = null;
+    var needChangeTimeField2 = null;
+    if (formType === 0) {
+        // 会议方案
+        needChangeTimeField1 = 'field0031';//开始时间
+        needChangeTimeField2 = 'field0032';//结束时间
+        formSonTableName = window.thirdPartyFormAPI.getFormData().formsons.front_formson_1.tableName;
+    } else {
+        //会议通知都是这个字段
+        needChangeTimeField1 = 'field0043';
+        needChangeTimeField2 = 'field0044';
+        //全体会议不计算议题时间
+        if(typeof window.thirdPartyFormAPI.getFormData().formsons.front_formson_4 == 'undefined'){
+            return;
+        }else{
+            formSonTableName = window.thirdPartyFormAPI.getFormData().formsons.front_formson_4.tableName;
+        }
+    }
+    var submitArr = csdk.core.getSubmitData()[formSonTableName];
+    for(var j=0;j<submitArr.length;j++){
+        if(submitArr[j].id === item.recordId){
+            if(j!=0 && (submitArr[j][needChangeTimeField1]<submitArr[j-1][needChangeTimeField2])){
+                $.alert("议题之间必须按时间先后顺序进行，请调整！");
+                var opts1 ={fieldId:needChangeTimeField1,tableName:formSonTableName,recordId:item.recordId};
+                var fieldData1 ={value:''};
+                opts1['fieldData'] = fieldData1;
+                csdk.core.setFieldData(opts1);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+var selectAddress = "";
+function conferenceHandler(params) {
+    if(isInitForFieldChange == 1){
+        isInitForFieldChange= 2;
+        return;
+    }
+    var paramsKeys = "";
+    var paramsTemp = [];
+    var changeFieldFromPage = params.length;//来之页面修改的字段数量（不包括cap4设置条件的字段）
+    var emptyTextMeetAddressFlag = false;
+    //会议通知单在提醒字段设置了条件每次变更字段都会把这个字段传过来不管这个字段改变没有
+    params.forEach(function (item) {
+        if(item.id == receiptRemindTime){
+            changeFieldFromPage = changeFieldFromPage - 1;
+        }
+        if(params.length >= 2 && (item.display == "会议开始时间" || item.display == "会议结束时间")){
+            emptyTextMeetAddressFlag = true;
+        }
+    });
+    params.forEach(function (item) {
+        //打开方式来之方案的第一次初始化的时候不进行计算
+        if(!openFromProgramFirst){
+            if(changeFieldFromPage == 1 && item && item.id == issueEstimatedTime && item.display.indexOf("预计时长") > -1) {
+                conferenceTimeRecount(formType,item.recordId);
+            }
+            if(changeFieldFromPage == 1 && item.id == meetStartTime){
+                conferenceTimeRecount(formType,item.recordId);
+            }
+            if(changeFieldFromPage == 1 && item && item.id == 'field0043' && item.display.indexOf("议题开始时间") > -1){
+                if(checkStartTime(item,formType)){
+                    conferenceTimeRecount(formType,item.recordId);
+                }else{
+                    return;
+                }
+            }
+        }
+        if (item && item.Xkey) {
+            if (paramsKeys.indexOf(item.Xkey) >= 0) {
+                return;
+            }
+            paramsKeys += item.Xkey;
+            paramsTemp.push(item);
+        }
+    });
+    openFromProgramFirst = false;
+    //自定义控件回填表单值不走这个监听先暂时这样写
+    if(emptyTextMeetAddressFlag){
+        //文本会议地点有值的话需要清空文本地点
+        conferenceTimeRecount(formType,params[0].recordId);
+        emptyTextMeetAddress();
+    }
+    paramsTemp.forEach(function(item){
+        if((item.type == 'member' || item.type == 'multimember') && item.display != '汇报人'){
+            filterMember(item);
+        }
+        if(item.type == 'datetime' && (item.id == meetStartTime || item.id == meetEndTime)){
+            validateMeetingTime(item);
+        }
+        if(item.id == beforeTime || item.id == signRemindTime || item.id == receiptRemindTime){
+            validateInputNumber(item);
+        }
+    });
+    //每次字段变更时间都要对会议开始时间和结束时间的编辑态进行判断
+    checkTextMeetAddress();
+    //校验会议室
+    var meetingAddress = csdk.core.getFieldData({fieldId: meetAddress}).value;
+    if (meetingAddress != selectAddress) {
+        selectAddress = meetingAddress;
+        validateMeetingRoomInput();
+    }
+    excludeElements = [];
+    // schemeEndDateDisable(1);
+}
+function checkTextMeetAddress(){
+    var meetAddressField = csdk.core.getFieldData({fieldId:meetAddress});
+    //如果value值为空的时候则时间不可编辑
+    if(meetAddressField.value == ''){
+        enableMeetTimeField();
+    }else{
+        disableMeetTimeField();
+    }
+}
+function enableMeetTimeField() {
+    var meetStartTimeField = csdk.core.getFieldData({fieldId:meetStartTime});
+    var meetEndTimeField = csdk.core.getFieldData({fieldId:meetEndTime});
+    if(meetStartTimeField.auth == "browse" && meetEndTimeField.auth == "browse"){
+        csdk.core.setFieldData({fieldId:meetStartTime,fieldData:{auth:'edit'}});
+        csdk.core.setFieldData({fieldId:meetEndTime,fieldData:{auth:'edit'}});
+    }
+}
+function disableMeetTimeField(){
+    var meetStartTimeField = csdk.core.getFieldData({fieldId:meetStartTime});
+    var meetEndTimeField = csdk.core.getFieldData({fieldId:meetEndTime});
+    if(meetStartTimeField.auth == "edit" && meetEndTimeField.auth == "edit"){
+        csdk.core.setFieldData({fieldId:meetStartTime,fieldData:{auth:'browse'}});
+        csdk.core.setFieldData({fieldId:meetEndTime,fieldData:{auth:'browse'}});
+    }
+}
+function emptyTextMeetAddress(){
+    var textMeetAddressField = csdk.core.getFieldData({fieldId:textMeetAddress});
+    if(textMeetAddressField.value != ''){
+        csdk.core.setFieldData({fieldId:textMeetAddress,fieldData:{value:''}});
+    }
+}
+function validateMeetingRoomInput(){
+    var opts = {fieldId: meetAddress};
+    var meetingAddress = csdk.core.getFieldData(opts);
+    var msg = '';
+    if(meetingAddress.value != ""){
+        var dateInfo = JSON.parse(meetingAddress.value);
+        if(dateInfo.selectedRoomApps.length > 1){
+            $.alert($.i18n('conference.alert.location.onlyone'));
+        }
+    }
+}
+function validateInputNumber(item){
+    var value = item.value;
+    if(value <= 0 && value != ""){
+        csdk.core.setFieldData({
+            fieldId: item.id,
+            tableName: item.tableName,
+            recordId: item.recordId,
+            fieldData: {
+                value: '',
+                showValue: '',
+                showValue2: ''
+            }
+        });
+    }
+}
+
+var msgBoxExists = false;
+function conferenceTip(msg, item) {
+    if(msgBoxExists){
+        callBackFormValue(item);
+        return;
+    }
+    msgBoxExists = true;
+    if(msg!=''){
+        $.messageBox({
+            'type': 100,
+            'msg': msg,
+            close_fn: function(){
+                if(item.id != meetAddress){
+                    callBackFormValue(item);
+                }
+                msgBoxExists = false;
+            },
+            buttons: [{
+                id: 'btnok',
+                text: $.i18n('common.button.ok.label'),
+                handler: function () {
+                    if(item.id != meetAddress){
+                        callBackFormValue(item);
+                    }
+                    msgBoxExists = false;
+                }
+            }]
+        });
+    }
+}
+
+function callBackFormValue(item) {
+    var oldShowValue2 = getConferenceExcludeElementsfieldValue(item.id);
+    if(typeof (oldShowValue2) == 'undefined' && oldShowValue2 ==  null){
+        conferencePushDataToExclude('Member',item.id);
+        var oldShowValue = [];
+        var oldValue = [];
+        var oldShowValue2 = [];
+        var newShowValue = item.showValue.split(',');
+        var newShowValue2 = item.showValue2.split(',');
+        var newValue = item.value.split(',');
+        for(var n=0;n<newShowValue2.length;n++){
+            if(!(excludeElements.indexOf(newShowValue2[n]) > -1)){
+                oldShowValue2.push(newShowValue2[n]);
+            }
+        }
+        for(var m=0;m<oldShowValue2.length;m++){
+            oldShowValue.push(newShowValue[m]);
+        }
+        for(var l=0;l<oldShowValue2.length;l++){
+            oldValue.push(newValue[l]);
+        }
+        excludeElements = [];
+        csdk.core.setFieldData({
+            fieldId: item.id,
+            tableName: item.tableName,
+            recordId: item.recordId,
+            fieldData: {
+                value: oldValue.join(','),
+                showValue: oldShowValue.join(','),
+                showValue2: oldShowValue2.join(',')
+            }
+        });
+        return;
+    }
+    var oldShowValue = [];
+    var oldValue = [];
+    var newShowValue = item.showValue.split(',');
+    var newValue = item.value.split(',');
+    for(var i=0 ;i<newValue.length; i++){
+        if(oldShowValue2.join(',').indexOf(newValue[i]) > -1){
+            oldValue.push(newValue[i]);
+        }
+    }
+    for(var j=0 ;j<oldValue.length; j++){
+        oldShowValue.push(newShowValue[j]);
+    }
+    csdk.core.setFieldData({
+        fieldId: item.id,
+        tableName: item.tableName,
+        recordId: item.recordId,
+        fieldData: {
+            value: oldValue.join(','),
+            showValue: oldShowValue.join(','),
+            showValue2: oldShowValue2.join(',')
+        }
+    });
+}
+function GetQueryString(name) {
+    var reg = new RegExp('(^|&)' + name + '=([^&]*)(&|$)');
+    var r = window.location.search.substr(1).match(reg);
+    if (r != null) {
+        return unescape(r[2]);
+    }
+    r = window.parent.location.search.substr(1).match(reg);
+    if (r != null) {
+        return unescape(r[2]);
+    }
+    return null;
+}
+// 人员回填过滤
+function filterMember(item) {
+    conferencePushDataToExclude('Member',item.id);
+    var newValue = item.showValue2.split(',');
+    if (newValue.length > 1) {
+        for (var i = 0; i < newValue.length; i++) {
+            if(typeof (getConferenceExcludeElementsfieldValue(item.id)) != 'undefined'){
+                if (getConferenceExcludeElementsfieldValue(item.id).indexOf(newValue[i]) > -1) {
+                    continue;
+                }
+                if (excludeElements.indexOf(newValue[i]) > -1) {
+                    conferenceTip($.i18n('conference.button.conference_new_exit'), item);
+                    conferenceSelectValue(item.id, getConferenceExcludeElementsfieldValue(item.id));
+                    excludeElements = [];
+                    return;
+                }
+            }else{
+                if (excludeElements.indexOf(newValue[i]) > -1) {
+                    conferenceTip($.i18n('conference.button.conference_new_exit'), item);
+                }
+            }
+        }
+        conferenceSelectValue(item.id, newValue);
+    } else {
+        if (excludeElements.indexOf(item.showValue2) > -1) {
+            var tempData = unique(eval("excludeElements" + item.id));
+            if (tempData.length == 1 && tempData[0] == item.showValue2) {
+                return;
+            }
+            conferenceTip($.i18n('conference.button.conference_new_exit'), item);
+        } else {
+            if (conferenceIsNeedCustom(item.id) != 3) {
+                if (item.showValue2 == '') {
+                    conferenceSelectValue(item.id, '');
+                } else {
+                    conferenceSelectValue(item.id, item.showValue2.split(','));
+                }
+            }
+        }
+    }
+}
+
+function unique(arr) {
+    return arr.filter(function(item, index, arr) {
+        //当前元素，在原始数组中的第一个索引==当前索引值，否则返回当前元素
+        return arr.indexOf(item, 0) === index;
+    });
+}
+// 验证会议时间
+function validateMeetingTime(item){
+    var opts = {fieldId: meetAddress};
+    var meetingAddress = csdk.core.getFieldData(opts);
+    var msg = '';
+    if(meetingAddress.value != ''){
+        var DateInfo = JSON.parse(meetingAddress.value);
+        var startDate = DateInfo.selectedRoomApps[0].appBeginDate;
+        var endData = DateInfo.selectedRoomApps[0].appEndDate;
+        if(item.id == meetStartTime){
+            if(item.value!=''){
+                var startTime = new Date(item.value).getTime();
+                if(startDate != startTime){
+                }
+            }
+        }else if(item.id == meetEndTime){
+            if(item.value!=''){
+                var endTime = new Date(item.value).getTime();
+                if(endData != endTime){
+                }
+            }
+        }
+        if(msg != ''){
+            $.alert(msg);
+        }
+
+    }
+
+}
+
+function checkRoomUsed(params){
+    var isUsed = false;
+    try {
+        var url = _ctxPath + '/rest/conferenceResource/checkRoomUsed';
+        $.ajax({ type: 'POST', async: false,
+            url: url,
+            dataType: 'json',
+            contentType: 'application/json;charset=utf-8',
+            data: JSON.stringify(params),
+            success: function(result){
+                isUsed = !result.data;
+            }
+        });
+    } catch (e) {
+        console.log(e);
+    }
+    return isUsed;
+}
+
+function validateMeetingRoom(){
+    var opts = {fieldId: meetAddress};
+    var textOpts = {fieldId: textMeetAddress};
+    var meetingAddress = csdk.core.getFieldData(opts);
+    var textMeetingAddress = csdk.core.getFieldData(textOpts);
+    var msg = '';
+    if(meetingAddress.value != "" || textMeetingAddress.value != ""){
+        var tableName = window.thirdPartyFormAPI.getFormData().formData.tableInfo.formmain.tableName;
+        var begin = window.thirdPartyFormAPI.getFormData().formmains[tableName][meetStartTime];
+        var end = window.thirdPartyFormAPI.getFormData().formmains[tableName][meetEndTime];
+        var startTime = new Date(begin.value.replace(/-/g, '/')).getTime();
+        var endTime = new Date(end.value.replace(/-/g, '/')).getTime();
+        if(meetingAddress.value != ""){
+            var dateInfo = JSON.parse(meetingAddress.value);
+            // 再次校验会议室是否被占用
+            if (checkRoomUsed(dateInfo.selectedRoomApps[0])) {
+                $.alert($.i18n('conference.tips.meeting_room_used'));
+                return false;
+            }
+            if(dateInfo.selectedRoomApps.length == 0){
+                $.alert($.i18n('conference.alert.location.notnull'));
+                return false;
+            }else if(dateInfo.selectedRoomApps.length > 1){
+                $.alert($.i18n('conference.alert.location.onlyone'));
+                return false;
+            }
+            var startDate = dateInfo.selectedRoomApps[0].appBeginDate;
+            var endDate = dateInfo.selectedRoomApps[0].appEndDate;
+            var now = new Date().getTime();
+            if(startDate < now){
+                msg = $.i18n('conference.different.beforenow');
+            }
+            if(msg != ''){
+                $.alert(msg);
+                return false;
+            }
+            if(msg == ''&&(startTime != startDate ||endTime != endDate)){
+                $.confirm({
+                    msg: $.i18n('meeting.validate.meetingTimeSame'),
+                    ok_fn: function(){
+                        csdk.core.saveForm({
+                            sucCallback: function(){
+
+                            },
+                            errCallback: function(){
+                                console.log(' save fail');
+                            }
+                        });
+                        return true;
+                    },
+                    cancel_fn: function(){
+                        return false;
+                    }
+                });
+            }
+        }
+        return true;
+    }else{
+        $.alert($.i18n('conference.alert.location.notnull'));
+        return false;
+    }
+
+}
+
+function checkRoomOnlyOne() {
+    var opts = {fieldId: meetAddress};
+    var meetingAddress = csdk.core.getFieldData(opts);
+    if(meetingAddress.showValue.split(',').length>1){
+        conferenceTip('只能申请一个会议室，请重新选择', meetingAddress);
+        return false;
+    }
+    return true;
+}
+
+/**
+ * 校验会议冲突情况
+ * @param callback
+ */
+function validateConflict(callback){
+    var conflictId = '';
+    var emeccData = getFieldData(emecc);
+    var promoterData = getFieldData(promoter);//承办人
+    var recoderData = getFieldData(recoder);//记录人
+    var informerData = getFieldData(informer);//告知人
+    var attendData = getFieldData(attend);//参会人员
+    var attendeesData = getFieldData(attendees);//列席人员
+
+    if(emeccData.showValue2){
+        conflictId = conflictId ? (conflictId + "," + emeccData.showValue2) : emeccData.showValue2;
+    }
+    if(recoderData.showValue2){
+        conflictId = conflictId ? (conflictId + "," + recoderData.showValue2) : recoderData.showValue2;
+    }
+    if(attendData.showValue2){
+        conflictId = conflictId ? (conflictId + "," + attendData.showValue2) : attendData.showValue2;
+    }
+    if(attendeesData.showValue2){
+        conflictId = conflictId ? (conflictId + "," + attendeesData.showValue2) : attendeesData.showValue2;
+    }
+    if(promoterData.showValue2){
+        conflictId = conflictId ? (conflictId + "," + promoterData.showValue2) : promoterData.showValue2;
+    }
+    var tableName = window.thirdPartyFormAPI.getFormData().formData.tableInfo.formmain.tableName;
+    var begin = window.thirdPartyFormAPI.getFormData().formmains[tableName][meetStartTime];
+    var end = window.thirdPartyFormAPI.getFormData().formmains[tableName][meetEndTime];
+    var startTime = begin.value == ''?new Date().getTime():new Date(begin.value.replace(/-/g, '/')).getTime();
+    var endTime = end.value == ''?new Date().getTime():new Date(begin.value.replace(/-/g, '/')).getTime();
+    calendarConflict.show({
+        id : csdk.core.getMetaData().contentDataId,
+        startDate : startTime,
+        endDate : endTime,
+        otherID : conflictId,
+        module : 'meeting',
+        callback : callback,
+        cancelFunc : function(){
+
+        }
+    });
+};
+
+function getFieldData(fieldName) {
+    var opts = {fieldId: fieldName};
+    return csdk.core.getFieldData(opts);
+}
+//转议题相关-----------------------------------------------------开始
+
+/**
+ * 隐藏cap4表单的某个属性列
+ * @param fiedldid
+ */
+function hideCap4Field(fiedldid) {
+    $("#"+fiedldid+"_id").hide();
+}
+/**
+ * 填充cap4表单数据（转议题）
+ * @param issuetile 转议题的表单属性id
+ * @param attementfield 转议题的附件属性id
+ * @param assdocment 转议题的关联公文属性id
+ */
+function fillFieldData_TranIussue(issuetile,attementfield,assdocment) {
+    //属性名------转议题
+    local_issuetile = window.sessionStorage.getItem("transIssue.subject");
+    if(local_issuetile==undefined) return
+    issuetileobj = {
+        fieldId: issuetile,
+        fieldData: {
+            value: local_issuetile
+        }
+    }
+    csdk.core.setFieldData(issuetileobj)
+    //2、同步附件
+    getattfiles(attementfield)
+    //3、关联公文
+    addedocass(assdocment)
+    //转议题--------------------无流程修改结束
+}
+//保存公文信息到数据库里
+function doSaveEdocMessage(savedate) {
+    param={}
+    param.summaryId=window.sessionStorage.getItem("transIssue.summaryId")
+    param.affairId=window.sessionStorage.getItem("transIssue.affairId")
+    param.moudelId=csdk.core.getMetaData().moduleId
+    param.issueBizType=window.sessionStorage.getItem("transIssue.issueBizType")
+    param.capaccount=window.sessionStorage.getItem("transIssue.capaccount")
+    param.columnId=csdk.core.getMetaData().columnId
+    param.subject=window.sessionStorage.getItem("transIssue.subject")
+    if(param.summaryId==undefined) return
+    if(param.affairId==undefined) return
+    if(param.moudelId==undefined) return
+    if(param.capaccount==undefined) return
+    if(param.subject==undefined) return
+    saveedocobj = {
+        fieldId: savedate,
+        fieldData: {
+            value: JSON.stringify(param)
+        }
+    }
+    csdk.core.setFieldData(saveedocobj)
+}
+/**
+ * 填充cap4表单中的附件
+ * @param attement_field cap4中的附件属性
+ */
+function getattfiles(attement_field) {
+    local_attementfile=window.sessionStorage.getItem("transIssue.atts")
+    if(local_attementfile==undefined) return
+    var atts =JSON.parse(local_attementfile)
+    var tableName = window.thirdPartyFormAPI.getFormData().formData.tableInfo.formmain.tableName;
+    var capobj = window.thirdPartyFormAPI.getFormData().formmains[tableName][attement_field];
+
+    var attachments = [];//需要上传的附件
+    for (i=0; i< atts.length;i++){
+        attone=atts[i];
+        //构造需要上传给表单的数据
+        var temp= {
+            "officeTransformEnable": attone.officeTransformEnable,
+            "createdate": attone.createdate,
+            "description":attone.description,
+            "mimeType": attone.mimeType,
+            "sort": "0",
+            "secretLevel": "",
+            "genesisId": "",
+            "reference": capobj.attachmentInfo.baseAttachmentInfo.reference,
+            "filename": attone.filename,
+            "size": attone.size,
+            "v": attone.v,
+            "subReference": capobj.attachmentInfo.baseAttachmentInfo.subReference,
+            "fileUrl": attone.fileUrl,
+            "isWpsOnlineEnable": "1",
+            "id": attone.fileUrl,
+            "isAllowTrans": "0"
+        }
+        attachments.push(temp)
+
+        capobj.attachmentInfo.attachmentInfos.push(temp);
+        //构造前端显示的
+        var captmp={name: attone.filename,
+            size: attone.size,
+            type: attone.mimeType
+        }
+        capobj.value.push(captmp)
+    }
+    //构造发送对象
+    var sendobj = {
+        "subType": "document",
+        "attachments": attachments,
+        "reference": capobj.attachmentInfo.baseAttachmentInfo.reference,
+        "subReference": capobj.attachmentInfo.baseAttachmentInfo.subReference,
+        "baseAttachmentInfo": capobj.attachmentInfo.baseAttachmentInfo,
+        "formMasterId": window.thirdPartyFormAPI.getFormData().formData.content.contentDataId
+    };
+    //发送数据到后台
+    $.ajax({
+        type:'post',
+        url: _ctxPath+"/rest/cap4/form/addOrDelAttachment",
+        contentType: 'application/json;charset=UTF-8',
+        data: JSON.stringify(sendobj),
+        success: function (res) {  //成功
+            console.log(res);
+        },
+        error: function (res) {  //失败
+            console.log(res);
+        }
+    });
+}
+
+/**
+ * 构建公文关联
+ * @param assdocment_field cap4中的公文关联属性栏
+ */
+function addedocass(assdocment_field) {
+    var affairId=window.sessionStorage.getItem("transIssue.affairId")
+    if(affairId==undefined) return
+    var tableName = window.thirdPartyFormAPI.getFormData().formData.tableInfo.formmain.tableName;
+    var capobj = window.thirdPartyFormAPI.getFormData().formmains[tableName][assdocment_field];
+    var attachments = [];//需要上传的公文附件
+    //构建附件数据
+    var tmp={
+        "id": null,
+        "fileUrl": affairId,
+        "size": "0",
+        "createdate": new Date().format("yyyy-MM-dd hh:mm:ss"),
+        "filename": window.sessionStorage.getItem("transIssue.subject"),
+        "v": null,
+        "mimeType": "edoc",
+        "description": affairId,
+        "sort": 0
+    }
+    capobj.attachmentInfo.attachmentInfos.push(tmp);
+
+    //构造前端显示的
+    var captmp={name: window.sessionStorage.getItem("transIssue.subject"),
+        size: 1,
+        type: "edoc"
+    }
+    capobj.value.push(captmp)
+
+    attachments.push(tmp)
+    //构造发送对象
+    var sendobj = {
+        "subType": "document",
+        "attachments": attachments,
+        "reference": capobj.attachmentInfo.baseAttachmentInfo.reference,
+        "subReference": capobj.attachmentInfo.baseAttachmentInfo.subReference,
+        "baseAttachmentInfo": capobj.attachmentInfo.baseAttachmentInfo,
+        "formMasterId": window.thirdPartyFormAPI.getFormData().formData.content.contentDataId
+    };
+    //发送数据到后台
+    $.ajax({
+        type:'post',
+        url: _ctxPath+"/rest/cap4/form/addOrDelAttachment",
+        contentType: 'application/json;charset=UTF-8',
+        data: JSON.stringify(sendobj),
+        success: function (res) {  //成功
+            console.log(res);
+        },
+        error: function (res) {  //失败
+            console.log(res);
+        }
+    });
+}
+
+//转议题相关-----------------------------------------------------结束
+
+/**
+ * 会议ajax公用js
+ * 解决会议老框架不能使用新框架ajax的问题
+ * @author gyp
+ */
+(function(factory){
+    window.meetingAjax = factory();
+})(function(){
+    return App = {
+        /**
+         * 发起ajax请求
+         * @param option
+         */
+        sendAjax: function (option) {
+            var params = [];
+
+            //后端服务
+            params.push(option.managerName);
+            params.push(option.managerMethod);
+
+            //参数
+            if(option.data instanceof Array){
+                params = params.concat(option.data);
+            }else{
+                params.push(option.data);
+            }
+
+            //回调
+            params.push({
+                success: function(result){
+                    if(typeof option.success === 'function'){
+                        option.success(result);
+                    }
+                },
+                error: function(error){
+                    if(typeof option.error === 'function'){
+                        option.error(error);
+                    }else{
+                        if(error.responseText){
+                            var msgObj = $.parseJSON(error.responseText);
+                            $.alert(msgObj.message);
+                        }
+                    }
+                }
+            });
+
+            //调用ajax
+            if(typeof callBackendMethod === 'function'){
+                callBackendMethod.apply(window, params);
+            }else{
+                $.alert('error');
+            }
+        }
+    };
+});
+
+/**
+ * 会议方案字段变动事件
+ * @param fiedldid
+ */
+function conferenceSchemeHandler(params){
+    console.log("fieldChanged");
+    params.forEach(function (item) {
+        if (params.length == 1 && item && item.id == 'field0008' && item.display === '预计时长-引用') {
+            conferenceTimeRecount(0,item.recordId);
+        }
+        if(params.length == 1 && item && item.id == 'field0006'){
+            conferenceTimeRecount(0,item.recordId);
+        }
+        if(params.length == 1 && item && item.id == 'field0031' && item.display === '预计开始时间'){
+            if(checkStartTime(item,0)){
+                conferenceTimeRecount(0,item.recordId);
+            }else {
+                return;
+            }
+        }
+    });
+    schemeEndDateDisable(0);
+}
+
+/**
+ * 明细行添加完成
+ * @param fiedldid
+ */
+function conferenceRecordAdded(params){
+    //注册字段变更来源
+    var formSon = window.thirdPartyFormAPI.getFormData().formsons.front_formson_1.tableName;
+    if(formSon === params.tableName){
+        schemeEndDateDisable(0);
+        conferenceTimeRecount(0,params.recordId[0]);
+    }else{
+        schemeEndDateDisable(formType);
+        conferenceTimeRecount(formType,params.recordId[0]);
+    }
+}
+
+/**
+ * 明细行删除完成
+ * @param fiedldid
+ */
+function conferenceRecordDeleted(params){
+    var formSon = window.thirdPartyFormAPI.getFormData().formsons.front_formson_1.tableName;
+    if(formSon === params.tableName){
+        schemeEndDateDisable(0);
+    }else{
+        schemeEndDateDisable(formType);
+    }
+}
+/**
+ * 明细行复制
+ * @param fiedldid
+ */
+function conferenceRecordCopied(params){
+    var formSon = window.thirdPartyFormAPI.getFormData().formsons.front_formson_1.tableName;
+    if(formSon === params.tableName){
+        schemeEndDateDisable(0);
+        conferenceTimeRecount(0,params.recordId[0]);
+    }else{
+        schemeEndDateDisable(formType);
+        conferenceTimeRecount(formType,params.recordId[0]);
+    }
+}
+/**
+ * 计算议题时间方法
+ * @param formType 表单类型：0-会议方案 | 1-无流程会议通知签发单 | 2-有流程会议通知签发单
+ */
+function conferenceTimeRecount(formType,changeItemRecordId){
+    var opts ={fieldId:''};
+    var formSonTableName = null;
+    var startTime = null;
+    var needChangeTimeField1 = null;
+    var needChangeTimeField2 = null;
+    if (formType === 0) {
+        // 会议方案
+        needChangeTimeField1 = 'field0031';//开始时间
+        needChangeTimeField2 = 'field0032';//结束时间
+        opts.fieldId = 'field0006';//会议开始时间
+        startTime = csdk.core.getFieldData(opts).value;
+        formSonTableName = window.thirdPartyFormAPI.getFormData().formsons.front_formson_1.tableName;
+    } else {
+        //会议通知都是这个字段
+        needChangeTimeField1 = 'field0043';
+        needChangeTimeField2 = 'field0044';
+        opts.fieldId = 'field0008';
+        startTime = csdk.core.getFieldData(opts).value;
+        //全体会议不计算议题时间
+        if(typeof window.thirdPartyFormAPI.getFormData().formsons.front_formson_4 == 'undefined'){
+            return;
+        }else{
+            formSonTableName = window.thirdPartyFormAPI.getFormData().formsons.front_formson_4.tableName;
+        }
+    }
+    var submitArr = csdk.core.getSubmitData()[formSonTableName];
+    var result = null;
+    for(var j=0;j<submitArr.length;j++){
+        if(submitArr[j].id === changeItemRecordId){
+            //如果不是第一个的话就取选中的上一个议题的结束时间为开始时间
+            if(j != 0){
+                if(submitArr[j][needChangeTimeField1] == ''){
+                    //如果当前选中议题没有开始时间则去上一个议题的结束时间
+                    startTime = submitArr[j-1][needChangeTimeField2];
+                }else{
+                    startTime = submitArr[j][needChangeTimeField1];
+                }
+            }else{
+                //第一个议题
+                if(submitArr[j][needChangeTimeField1] != ''){
+                    startTime = submitArr[j][needChangeTimeField1];
+                }
+            }
+            result = submitArr.slice(j,submitArr.length);
+            break;
+        }else{
+            //找不到recordid有可能是操作的主表信息也有可能是删除的明细表 删除明细标的时候需要做处理
+            //最后一次的时候
+            if(j == submitArr.length-1){
+                //changeItemRecordId 等於undefined 就是操作的主表字段
+                if(typeof changeItemRecordId != "undefined"){
+                    startTime = submitArr[0][needChangeTimeField1] == ''?startTime:submitArr[0][needChangeTimeField1];
+                }
+            }
+        }
+    }
+    var newSubmitArr = this.conferenceApi.timeRecount(result == null?submitArr:result,startTime,formType);
+    for(var i=0;i<newSubmitArr.length;i++){
+        var opts1 ={fieldId:needChangeTimeField1,tableName:formSonTableName,recordId:''};
+        var fieldData1 ={value:newSubmitArr[i].startTime};
+        opts1.recordId = newSubmitArr[i].id;
+        opts1['fieldData'] = fieldData1;
+        csdk.core.setFieldData(opts1);
+        var opts2 ={fieldId:needChangeTimeField2,tableName:formSonTableName,recordId:''};
+        var fieldData2 ={value:newSubmitArr[i].endTime};
+        opts2.recordId = newSubmitArr[i].id;
+        opts2['fieldData'] = fieldData2;
+        csdk.core.setFieldData(opts2);
+    }
+}
+
+
+/**
+ * 置结束时间为浏览态时间
+ * @param formType 表单类型：0-会议方案 | 1-无流程会议通知签发单 | 2-有流程会议通知签发单
+ */
+function schemeEndDateDisable(formType){
+    //获取子表表名
+    var formSonTableName = null;
+    var needChangeTimeField = null;//结束时间字段
+    if(formType === 0){
+        formSonTableName = window.thirdPartyFormAPI.getFormData().formsons.front_formson_1.tableName;
+        needChangeTimeField = 'field0032';
+    }else{
+        var frontFormson4 = window.thirdPartyFormAPI.getFormData().formsons.front_formson_4;
+        if(!frontFormson4){
+            return;
+        }
+        formSonTableName = frontFormson4.tableName;
+        needChangeTimeField = 'field0044';
+    }
+    var submitArr = csdk.core.getSubmitData()[formSonTableName];
+    for(var i=0;i<submitArr.length;i++){
+        var opts ={fieldId:needChangeTimeField,tableName:formSonTableName,recordId:''};
+        var fieldData ={auth:'browse'};
+        opts.recordId = submitArr[i].id;
+        opts['fieldData'] = fieldData;
+        csdk.core.setFieldData(opts);
+    }
+}
+
+
+jQuery.fn.conferenceWait = function (selectorStr,func, times, interval) {
+    var _times = times || -1, //100次
+        _interval = interval || 20, //20毫秒每次
+        _self = this,
+        _selector = this.selector, //选择器
+        _iIntervalID; //定时器id
+    if( this.length ){ //如果已经获取到了，就直接执行函数
+        func && func.call(this);
+    } else {
+        _iIntervalID = setInterval(function() {
+            if(!_times) { //是0就退出
+                clearInterval(_iIntervalID);
+            }
+            _times <= 0 || _times--; //如果是正数就 --
+
+            _self = $("section ."+selectorStr); //再次选择
+            if( _self.length ) { //判断是否取到
+                func && func.call(_self);
+                clearInterval(_iIntervalID);
+            }
+        }, _interval);
+    }
+    return this;
+} ;

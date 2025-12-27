@@ -1,0 +1,12 @@
+# 服务器依赖
+streamlit
+pandas
+numpy
+openai
+zhipuai>=2.0.0
+python-dotenv
+playwright
+fastapi
+uvicorn[standard]
+pydantic
+tenacity

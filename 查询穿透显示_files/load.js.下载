@@ -1,0 +1,197 @@
+(function () {
+    var map = [{match:{url:['/collaboration/collaboration.do?method=newColl']},unmatch:{url:''},cssLoadPath:[],order:1,filePath:'/js/collaboration/invoiceOcr.js'},{match:{url:'/mtAdminController.do?method=listScreenSetting',},unmatch:{url:''},cssLoadPath:[],order:99,filePath:'/js/conferenceMeetingscreen.js'},{match:{url:[''],},unmatch:{url:''},cssLoadPath:['/css/eg/eg.css'],order:99,filePath:'/js/eg/eg.js'},{match:{url:['/doc.do?method=docIndex'],},unmatch:{url:''},cssLoadPath:[],order:99,filePath:'/js/g6scDocIndex.js'},{match:{url:'/collaboration.do?method=summary',},unmatch:{url:''},cssLoadPath:[],order:99,filePath:'/js/meeting2Collaboration.js'},{match:{url:['/meeting.do?method=editor']},unmatch:{url:''},cssLoadPath:[],order:99,filePath:'/js/meetingEditor.js'},{match:{url:['/meeting.do?method=pending','/meeting.do?method=send','/meeting.do?method=wait','/meeting.do?method=done','/conference.do?method=pending','/conference.do?method=done']},unmatch:{url:''},cssLoadPath:[],order:99,filePath:'/js/meetingListPoint.js'},{match:{url:['/meetingroom.do?method=roomAudit','/meetingroom.do?method=permView'],},unmatch:{url:''},cssLoadPath:[],order:99,filePath:'/js/meetingRoomAudit.js'},{match:{url:['/portalDesigner.do?method=messageContentCategorySelect','/message.do?method=messageCenter&from=section'],},unmatch:{url:''},cssLoadPath:[],order:99,filePath:'/js/messageSection.js'},{match:{url:['/functionalModule.do?method=list']},unmatch:{url:''},cssLoadPath:[],order:99,filePath:'/js/moduleListBasicSetting.js'}];
+    var loadPath = getMyPath()
+
+    function Handler(hooks, beforeParams) {
+        this.isOver = false;
+        this.currentStep = 0;
+        this.hooks = [];
+        this.rejectHook =  hooks.rejectHook;// 执行失败，resolve 或者 reject 始终执行发起事件埋点emit的错误回调
+        this.errorHooks = hooks.error || [];
+        if(hooks.before){
+            for (var index = 0; index < hooks.before.length; index++) {
+                this.hooks.push(hooks.before[index]);
+            }
+        }
+        this.hooks.push(hooks.work)
+        if(hooks.after){
+            for (var index = 0; index < hooks.after.length; index++) {
+                this.hooks.push(hooks.after[index]);
+            }
+        }
+        if(!hooks.before || hooks.before.length===0){
+            // 如果没有 before 参数 ，则添加一个空的函数用于接收 beforeParams 参数，防止其它方法被错误接受
+            this.hooks.unshift(function(handler){
+                handler.next()
+            });
+        }
+        runCurrentHook.apply(this, beforeParams)
+    }
+
+    Handler.prototype.next = function () {
+        this.currentStep++;
+        if (this.currentStep === this.hooks.length) return
+        runCurrentHook.apply(this, arguments)
+    };
+
+    Handler.prototype.resolve = function () {
+        this.isOver = true;
+        this.rejectHook.apply(this);
+    };
+
+    Handler.prototype.reject = function () {
+        this.isOver = true
+        try {
+        var args = [].slice.call(arguments);
+        for (var index = 0; index < this.errorHooks.length; index++) {
+            var errorHook = this.errorHooks[index];
+            if(errorHook) errorHook.apply(null, args);
+        }
+        } finally {
+            //始终执行，让业务指导hook失败
+            this.rejectHook.apply(this);
+        }
+        
+    };
+
+    function runCurrentHook() {
+        var args = [].slice.call(arguments);
+        var hook = this.hooks[this.currentStep];
+        if (!hook) {
+            this.next()
+            return
+        }
+        args.unshift(this);
+        hook.apply(null, args);
+    }
+
+    function CustomManage() {
+        this.map = map;
+        this.matchFiles = [];
+        this.loads = [];
+        this.eventHookSpace = {};
+        this.methodHookSpace = {};
+    }
+    CustomManage.prototype.load = function (config) {
+        this.loads.push(config);
+    };
+    CustomManage.prototype.loadFile = function () {
+        var url = location.href;
+        var matchFiles = [];
+        for (var index = 0; index < this.map.length; index++) {
+            var item = this.map[index];
+            if (isMatch(item.match.url, url)) {
+                matchFiles.push({
+                    filePath: item.filePath,
+                    cssLoadPath: item.cssLoadPath || [],
+                    order: item.order || 0
+                })
+            }
+        }
+        matchFiles = matchFiles.sort(function (a, b) {
+            return a.order - b.order
+        })
+        this.matchFiles = matchFiles;
+        var scriptStr = "";
+        for (var index = 0; index < matchFiles.length; index++) {
+            var item = matchFiles[index];
+            var filePathUrlPath = item.filePath + ( window._staticSuffix || "?t="+new Date().getTime());
+            scriptStr = scriptStr + '<script src="' + loadPath + filePathUrlPath+ '"><\/script>';
+            dynamicLoadCss(item.cssLoadPath);
+        }
+        if (scriptStr) document.write(scriptStr);
+    };
+
+    CustomManage.prototype.eventHook = function (name, hooks) {
+        var before = getHook(hooks.before),
+            after = getHook(hooks.after),
+            error = getHook(hooks.error);
+        if(!this.eventHookSpace[name]){
+            this.eventHookSpace[name] = { before: [], after: [], error: [] } 
+        }
+        if(before) this.eventHookSpace[name].before.push(before)
+        if(after) this.eventHookSpace[name].after.push(after)
+        if(error) this.eventHookSpace[name].error.push(error)
+    };
+    CustomManage.prototype.eventEmit = function (config, workHook,rejectHook) {
+        //埋点代码致信resolve或者reject方法之后 执行 rejectHook
+        if (!rejectHook) rejectHook=function (){};
+        var name = config.name;
+        workHook = getHook(workHook)
+        if (customManage.beforeRunHook && customManage.beforeRunHook('eventEmit', name) === false) {
+            if (workHook) {
+                workHook({ next: function () { }, resolve: function () { }, reject: function () { } })
+                return
+            }
+        }
+        if (!this.eventHookSpace[name]) {
+            this.eventHookSpace[name] = {}
+        }
+        this.eventHookSpace[name].work = workHook;
+        this.eventHookSpace[name].rejectHook = rejectHook;
+        new Handler(this.eventHookSpace[name], config.beforeParams)
+    };
+
+    CustomManage.prototype.methodHook = function (name, hook) {
+        if(!this.methodHookSpace[name]) this.methodHookSpace[name] = []
+        this.methodHookSpace[name].push(getHook(hook));
+    }
+    CustomManage.prototype.methodEmit = function (name, context) {
+        if (customManage.beforeRunHook && customManage.beforeRunHook('methodHook', name) === false) return
+        var hooks = this.methodHookSpace[name];
+        if (hooks) {
+            for (var index = 0; index < hooks.length; index++) {
+                var hook = hooks[index];
+                if(hook) hook.apply(context)
+            }
+        }
+    }
+
+    var customManage = new CustomManage();
+    customManage.loadFile();
+    window.customManage = customManage
+    console.log(customManage);
+
+    function getMyPath() {
+        if(window.cmp && window.cmp.seeyonbasepath){
+            return window.cmp.seeyonbasepath + '/common/cap-dynamic-front'
+        }
+        var scriptSrc = document.getElementsByTagName('script')[document.getElementsByTagName('script').length - 1].src;
+        var jsName = scriptSrc.split('/')[scriptSrc.split('/').length - 1];
+        var path = scriptSrc.replace(jsName, '');
+        if(path[path.length-1]==='/') path = path.substring(0, path.length-1)
+        return path
+    }
+
+    function getHook(hook) {
+        if (typeof hook === 'function') return hook
+        return null
+    }
+
+    function dynamicLoadCss(urls) {
+        for (var index = 0; index < urls.length; index++) {
+            var url = urls[index];
+            var head = document.getElementsByTagName('head')[0];
+            var link = document.createElement('link');
+            link.type = 'text/css';
+            link.rel = 'stylesheet';
+            link.href = getMyPath() + url;
+            head.appendChild(link);
+        }
+    }
+
+    function isMatch(matchUrl, url) {
+        if (!matchUrl) return false
+        var type = Object.prototype.toString.call(matchUrl)
+        if (type === "[object Array]") {
+            for (var index = 0; index < matchUrl.length; index++) {
+                var item = matchUrl[index];
+                if (isMatch(item, url)) return true
+            }
+            return false
+        }
+        if (type === "[object RegExp]") return url.match(matchUrl)
+        if (type === "[object String]") return url.indexOf(matchUrl) !== -1
+        return false
+    }
+})();

@@ -1,0 +1,320 @@
+var GuideAPI = function() {
+    // 测试模式
+    this.isTest = false;
+    // this.isTest = true;
+  };
+  GuideAPI.prototype.env = {
+    count: 0, // 重试次数
+    time: 500, // 重试延迟
+    currCount: 0, // 当前重试次数
+    maxLoopCount: 5,
+  };
+  GuideAPI.prototype.config = {
+    pages:[
+      //筛选， 无流程
+      {
+        match: "/rest/cap4/unflow",
+        url: "/guide-unflow.js",
+        keys: ['UnflowGuideStart'] //产品需求，只要显示一次就不显示了，所以只需要一个key了
+        // keys: ['UnflowGuideStart', 'UnflowGuideSearch', 'UnflowGuideExpand'] 
+      },
+      {
+        match: "/rest/cap4/flow",
+        url: "/guide-unflow.js",
+        keys: ['UnflowGuideStart'] //产品需求，只要显示一次就不显示了，所以只需要一个key了
+        // keys: ['UnflowGuideStart', 'UnflowGuideSearch', 'UnflowGuideExpand']
+      },
+      {
+        match: "/common/cap4/template/display/pc/form/dist/index.html",
+        url: "/guide-unFlowRevise.js",
+        keys: ["UnflowGuideAIStart"]
+      },
+      //明细表全屏
+      // {
+      //   match: "/common/cap4/template/display/pc/form/dist/index.html",
+      //   url: "/guide-form.js",
+      //   keys: ['FormGuideStart']
+      // },
+      //会议详情
+      {
+        match: '/meeting.do?method=view',
+        url: "/guide-meeting.js",
+        keys: ['MeetingGuideStart']
+      },
+      //新建协同
+      {
+        match: '/app/collaboration/index.html?method=newColl',
+        url: "/guide-newItemCollaboration.js",
+        keys: ['newItemCollaborationGuideStart']
+      },
+      //协同详情
+      {
+        match: '/app/collaboration/index.html?method=summary',
+        url: "/guide-newItemSummary.js",
+        keys: ['newItemSummaryGuideStart']
+      },
+      //会议的待办列表
+      {
+        match: '/meeting.do?method=pending',
+        url: "/guide-meeting-home.js",
+        keys: ['MeetingHomeGuideStart']
+      },
+      //待办的待办列表
+      {
+        match: '/collaboration/todo-center/all-pending-list/index.html',
+        url: "/guide-meeting-home.js",
+        keys: ['MeetingHomeGuideStart']
+      },
+      //新建事项面板
+      {
+        match: '/common/new-item/dist/index.html',
+        url: "/guide-callingTemplate.js",
+        keys: ['callingTemplatesGuideStart']
+      },
+      //门户首页-展示AI引导
+      {
+        match: '/main.do?method=main',
+        url: "/guide-main.js",
+        keys: ['portalGuideStart']
+      },
+      //AI助手-进入展示
+      {
+        match: '/common/ai/assistant-web/index.html',
+        url: "/guide-assistant.js",
+        keys: ['assistantGuideStart']
+      },
+    ]
+  };
+  GuideAPI.prototype.checkNewItem = function(url, type) {
+    if (url.indexOf(this.env.newItem) > 0 && url.indexOf(type) > 0) {
+      return true;
+    }
+    return false;
+  }
+  GuideAPI.prototype.getCtxPath = function(){
+    if (window._ctxPath) {
+      return window._ctxPath;
+    }else{
+      return "/seeyon";
+    }
+  }
+  GuideAPI.prototype.getMyPath = function(){
+    return GuideAPI.prototype.getCtxPath() + "/common/page-guide";
+  }
+  GuideAPI.prototype.init = function(callback) {
+    // 如果是ie，不用加载
+    var isIE = window.document.documentMode;
+    var version = getChromeVersion();
+    if(isIE || version <= 49 ){
+      return;
+    }
+    // 无头浏览器，禁止引导
+    var headlessSaerch = window.top.location.search;
+    var searchArray = headlessSaerch.split("?");
+    if(searchArray.length > 1) {
+      var searchObj = {};
+      var searchStr = searchArray[1];
+      var searchParams = searchStr.split("&");
+      for(var j=0; j<searchParams.length; j++) {
+        var searchItem = searchParams[j].split("=");
+        if(searchItem) {
+          searchObj[searchItem[0]] = searchItem[1];
+        }
+      }
+      if(searchObj['headless'] === 'true') {
+        return;
+      }
+    }
+    GuideAPI.prototype.loadGuideModule();
+  };
+  GuideAPI.prototype.loadGuideModule = function() {
+    var curr =(window.vPortal && window.vPortal.CurrentUser) || $.ctx && $.ctx.CurrentUser || window._currentUser || {}
+    GuideAPI.prototype.env.currUsetId = curr.id || "";
+    for(var index = 0;index < GuideAPI.prototype.config.pages.length; index ++){
+      var page = GuideAPI.prototype.config.pages[index];
+      if (location.href.indexOf(page.match) > 0) {
+        GuideAPI.prototype.checkLocalKeys.call(this, page.keys, function(reskeys) {
+          console.log("--->", reskeys);
+          if(Object.keys(reskeys).length){
+            GuideAPI.prototype.loadDriverPlugin(page.url, reskeys);
+          }
+        });
+        break;
+      }
+    }
+  }
+  GuideAPI.prototype.loadJs = function(url, callback) {
+    var script = document.createElement('script');
+    script.type = 'text/javascript';
+    var _staticSuffix =(window.vPortal && window.vPortal.resSuffix) || window._staticSuffix;
+    var src = GuideAPI.prototype.getMyPath() + "/js/guide" + url;
+    if (typeof _staticSuffix !== 'undefined' && _staticSuffix) {
+      src = GuideAPI.prototype.getMyPath() + "/js/guide" + url + _staticSuffix;
+    }
+    script.src = src;
+    script.onload = function() {
+      callback && callback();
+    };
+    document.getElementsByTagName('head')[0].appendChild(script);
+  };
+  GuideAPI.prototype.loadDriverPlugin = function(url, reskeys) {
+    var oCss = document.createElement('link');
+    oCss.rel = 'stylesheet';
+    oCss.type = 'text/css';
+    // oCss.href = GuideAPI.prototype.getMyPath() + '/js/guide/driver.css';
+    oCss.href = '/static/base/guide/css/driver.css';
+    // document.body.appendChild(oCss);
+    document.getElementsByTagName('head')[0].appendChild(oCss)
+    var script = document.createElement('script');
+    script.type = 'text/javascript';
+    // script.src = GuideAPI.prototype.getMyPath() + '/js/guide/driver.js.iife.js';
+    script.src = '/static/base/guide/js/driver.js';
+    script.onload = function() {
+      //加载模块引导
+      GuideAPI.prototype.loadJs(url, function() {
+        if(window.GuideItem){
+          GuideAPI.prototype.loopRunFunction.call(this,  new GuideItem(reskeys));
+        }
+      });
+    };
+    document.getElementsByTagName('head')[0].appendChild(script);
+  }
+  GuideAPI.prototype.loopRunFunction = function(guideItem, time) {
+      if(this.GuideAPI.prototype.env.currCount > GuideAPI.prototype.env.maxLoopCount){
+        return;
+      }
+      this.GuideAPI.prototype.env.currCount ++;
+      setTimeout(function(){
+          var status = guideItem.start();
+          if(!status){
+              GuideAPI.prototype.loopRunFunction.call(this, guideItem);
+          }
+      },time || GuideAPI.prototype.env.time)
+  };
+  GuideAPI.prototype.getCtpTop = function(){
+    return window.getCtpTop() || window.top || window;
+  };
+  // 存储
+  GuideAPI.prototype.checkLocalKeys = function(keys, callback) {
+    if(keys){
+      var readyCount = 0;
+      var reskeys = {};
+      var useLessKeys = [];
+      for(var keyIndex = 0;keyIndex < keys.length; keyIndex ++){
+        var key = keys[keyIndex];
+        var userKey = GuideAPI.prototype.env.currUsetId + "_" + key;
+        if(window.guideAPI.isTest){
+          localStorage.removeItem(userKey);
+          reskeys[key] = userKey;
+        }
+        var userKeyValue = localStorage.getItem(userKey);
+        if(!userKeyValue){
+          useLessKeys.push(key);
+        }
+      }
+      if(window.guideAPI.isTest) {
+        callback(reskeys);
+        return;
+      }
+      if(useLessKeys.length == 0){
+        return;
+      }
+      var paramKeys = useLessKeys.join(",");
+      // var url = `${_ctxPath}/ajax.do?method=ajaxAction&managerName=pendingManager&rnd=${this.getRandom()}`;
+      var url = _ctxPath + "/ajax.do?method=ajaxAction&managerName=v90WorkbenchGuide";
+      // "arguments": "[{\"module\":\"202402_NewFeatureGuide\"}]"
+      GuideAPI.prototype.getCtpTop().$.ajax({
+        type: "POST",
+        url: url + "&rnd=" + parseInt(Math.random() * 100000),
+        data: {
+          "managerMethod": "getRemindRecord",
+          "arguments": JSON.stringify([{"module": paramKeys}])
+        },
+        dataType: "json",
+        async: true,
+        success: function(res){
+          readyCount = readyCount + 1;
+          console.log("res", res);
+          if(res.success){
+              var data = res.data;
+              for(var item in data){
+                if(!data[item]) {
+                  var currentKey = GuideAPI.prototype.env.currUsetId + "_" + item;
+                  reskeys[item] = currentKey;
+                }
+              }
+              callback(reskeys);
+          } else {
+              window.console && console.error("result: ", JSON.stringify(result))
+          }
+          // if(readyCount === keys.length)callback(reskeys);
+        },
+        error: function(err){
+          readyCount = readyCount + 1;
+          console.log("err", err);
+          if(readyCount === keys.length) {
+            callback(reskeys);
+          }
+        }
+      });
+    }
+  };
+  GuideAPI.prototype.splitKeys = function(frontKeys) {
+    var splitKeys = frontKeys.split('_');
+    var realKey = '';
+    if(splitKeys && splitKeys.length === 2) {
+      realKey = splitKeys[1];
+    }
+    return realKey;
+  }
+
+  // 存储
+  GuideAPI.prototype.saveLocal = function(key, callback) {
+    if(key){
+      var url = _ctxPath + "/ajax.do?method=ajaxAction&managerName=v90WorkbenchGuide";
+        // "arguments": "[{\"module\":\"202402_NewFeatureGuide\"}]"
+        $.ajax({
+          type: "POST",
+          url: url + "&rnd=" + parseInt(Math.random() * 100000),
+          data: {
+            "managerMethod": "saveRemindRecord",
+            "arguments": JSON.stringify([{"module": key}])
+          },
+          dataType: "json",
+          async: true,
+          success: function(res){
+            console.log("res", res);
+          },
+          error: function(err){
+            console.log("err", err);
+          }
+        });
+    }
+  };
+  GuideAPI.prototype.getQueryString = function(name) {
+    var reg = new RegExp('(^|&)' + name + '=([^&]*)(&|$)');
+    var r = window.location.search.substr(1).match(reg);
+    if (r != null) return unescape(r[2]);
+    return '';
+  }
+  
+  function getChromeVersion() {
+    var arr = navigator.userAgent.split(' '); 
+    var chromeVersion = '';
+    for(var i=0;i < arr.length;i++){
+        if(/chrome/i.test(arr[i]))
+        chromeVersion = arr[i];
+    }
+    if(chromeVersion){
+      var version = chromeVersion.split('/');
+      if(version[1]) {
+        return Number(version[1].split('.')[0]);
+      }
+    } else {
+        return false;
+    }
+  }
+  
+  window.guideAPI = new GuideAPI();
+  
+  window.guideAPI.init();

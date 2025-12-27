@@ -1,0 +1,92 @@
+/**
+ * 监听插件
+ * 监听自定义控件合同文本、表单转文档依赖的附件变化
+ * 发送事件给协同正文控件
+ */
+
+(function () {
+  // 初始化加载完毕
+  var aiReviserSelectedFields = [];
+  var aiReviserCsdk = window.csdk;
+
+  var registerListening = function () {
+    try {
+      if (aiReviserCsdk) {
+        // 获取表单数据
+        var formmains = aiReviserCsdk.core.getFormData().formmains;
+        if (formmains && Object.keys(formmains).length) {
+          // 遍历表单数据
+          for (var key in formmains) {
+            var formMains = formmains[key];
+            // 遍历表单字段
+            for (var fileKey in formMains) {
+              var item = formMains[fileKey];
+              // 找到自定义控件合同正文或表单转文档控件
+              if (item.isCustomField === '1') {
+                // 合同正文
+                var customParam = item.customFieldInfo.customParam;
+                if (item.inputType === '164059677919470000') {
+                  // 找到控件依赖的附件
+                  var mapping = customParam.mapping;
+                  if (mapping) {
+                    // 依赖附件
+                    if (mapping.uploadType === 'relationUpload') {
+                      if (mapping.selectedField) {
+                        aiReviserSelectedFields.push(mapping.selectedField);
+                      }
+                    } else if (mapping.uploadType === 'localUpload') {
+                      // 本地上传
+                      // if (item.id) {
+                      //   aiReviserSelectedFields.push(item.id);
+                      // }
+                    }
+                  }
+                } else if (item.inputType === '1872888230778916558') {
+                  // 表单转文档
+                  var docSourceType = customParam.docSourceType;
+                  if (docSourceType) {
+                    // 依赖附件
+                    if (docSourceType === 'relationTemplate') {
+                      if (customParam.relation.fieldName) {
+                        aiReviserSelectedFields.push(customParam.relation.fieldName);
+                      }
+                    } else if (docSourceType === 'localTemplate') {
+                      // 本地上传
+                      // if (item.id) {
+                      //   aiReviserSelectedFields.push(item.id);
+                      // }
+                    }
+                  }
+                }
+              }
+            }
+          }
+          // console.log(`aiReviser插件：aiReviserSelectedField`, aiReviserSelectedFields);
+        }
+      } else {
+        throw new Error('csdk is not defined');
+      }
+    } catch (error) {
+      // console.log(`error`, error);
+    }
+  }
+
+  // 渲染完成事件
+  aiReviserCsdk.event.on('formRendered', registerListening);
+
+  // 对全局字段绑定change监听
+  aiReviserCsdk.event.on('fieldChanged', function (fieldArray) {
+    // 没有依赖字段
+    if (!aiReviserSelectedFields.length) return;
+
+    for (var m = 0; m < fieldArray.length; m++) {
+      var fieldId = fieldArray[m].id;
+      // 比对字段id 过滤无用的事件监听
+      if (aiReviserSelectedFields.includes(fieldId)) {
+        // 满足条件发送事件
+        aiReviserCsdk._.emitEvent("ai_reviser_attachment_changed");
+        // console.log(`aiReviser插件：监听到依赖变化，发送更新事件`);
+      }
+    }
+  });
+})()

@@ -1,0 +1,876 @@
+!function(t,e){"object"==typeof exports&&"undefined"!=typeof module?module.exports=e():"function"==typeof define&&define.amd?define(e):t.ES6Promise=e()}(this,function(){"use strict";function t(t){var e=typeof t;return null!==t&&("object"===e||"function"===e)}function e(t){return"function"==typeof t}function n(t){W=t}function r(t){z=t}function o(){return function(){return process.nextTick(a)}}function i(){return"undefined"!=typeof U?function(){U(a)}:c()}function s(){var t=0,e=new H(a),n=document.createTextNode("");return e.observe(n,{characterData:!0}),function(){n.data=t=++t%2}}function u(){var t=new MessageChannel;return t.port1.onmessage=a,function(){return t.port2.postMessage(0)}}function c(){var t=setTimeout;return function(){return t(a,1)}}function a(){for(var t=0;t<N;t+=2){var e=Q[t],n=Q[t+1];e(n),Q[t]=void 0,Q[t+1]=void 0}N=0}function f(){try{var t=Function("return this")().require("vertx");return U=t.runOnLoop||t.runOnContext,i()}catch(e){return c()}}function l(t,e){var n=this,r=new this.constructor(p);void 0===r[V]&&x(r);var o=n._state;if(o){var i=arguments[o-1];z(function(){return T(o,r,i,n._result)})}else j(n,r,t,e);return r}function h(t){var e=this;if(t&&"object"==typeof t&&t.constructor===e)return t;var n=new e(p);return w(n,t),n}function p(){}function v(){return new TypeError("You cannot resolve a promise with itself")}function d(){return new TypeError("A promises callback cannot return that same promise.")}function _(t,e,n,r){try{t.call(e,n,r)}catch(o){return o}}function y(t,e,n){z(function(t){var r=!1,o=_(n,e,function(n){r||(r=!0,e!==n?w(t,n):A(t,n))},function(e){r||(r=!0,S(t,e))},"Settle: "+(t._label||" unknown promise"));!r&&o&&(r=!0,S(t,o))},t)}function m(t,e){e._state===Z?A(t,e._result):e._state===$?S(t,e._result):j(e,void 0,function(e){return w(t,e)},function(e){return S(t,e)})}function b(t,n,r){n.constructor===t.constructor&&r===l&&n.constructor.resolve===h?m(t,n):void 0===r?A(t,n):e(r)?y(t,n,r):A(t,n)}function w(e,n){if(e===n)S(e,v());else if(t(n)){var r=void 0;try{r=n.then}catch(o){return void S(e,o)}b(e,n,r)}else A(e,n)}function g(t){t._onerror&&t._onerror(t._result),E(t)}function A(t,e){t._state===X&&(t._result=e,t._state=Z,0!==t._subscribers.length&&z(E,t))}function S(t,e){t._state===X&&(t._state=$,t._result=e,z(g,t))}function j(t,e,n,r){var o=t._subscribers,i=o.length;t._onerror=null,o[i]=e,o[i+Z]=n,o[i+$]=r,0===i&&t._state&&z(E,t)}function E(t){var e=t._subscribers,n=t._state;if(0!==e.length){for(var r=void 0,o=void 0,i=t._result,s=0;s<e.length;s+=3)r=e[s],o=e[s+n],r?T(n,r,o,i):o(i);t._subscribers.length=0}}function T(t,n,r,o){var i=e(r),s=void 0,u=void 0,c=!0;if(i){try{s=r(o)}catch(a){c=!1,u=a}if(n===s)return void S(n,d())}else s=o;n._state!==X||(i&&c?w(n,s):c===!1?S(n,u):t===Z?A(n,s):t===$&&S(n,s))}function M(t,e){try{e(function(e){w(t,e)},function(e){S(t,e)})}catch(n){S(t,n)}}function P(){return tt++}function x(t){t[V]=tt++,t._state=void 0,t._result=void 0,t._subscribers=[]}function C(){return new Error("Array Methods must be provided an Array")}function O(t){return new et(this,t).promise}function k(t){var e=this;return new e(L(t)?function(n,r){for(var o=t.length,i=0;i<o;i++)e.resolve(t[i]).then(n,r)}:function(t,e){return e(new TypeError("You must pass an array to race."))})}function F(t){var e=this,n=new e(p);return S(n,t),n}function Y(){throw new TypeError("You must pass a resolver function as the first argument to the promise constructor")}function q(){throw new TypeError("Failed to construct 'Promise': Please use the 'new' operator, this object constructor cannot be called as a function.")}function D(){var t=void 0;if("undefined"!=typeof global)t=global;else if("undefined"!=typeof self)t=self;else try{t=Function("return this")()}catch(e){throw new Error("polyfill failed because global object is unavailable in this environment")}var n=t.Promise;if(n){var r=null;try{r=Object.prototype.toString.call(n.resolve())}catch(e){}if("[object Promise]"===r&&!n.cast)return}t.Promise=nt}var K=void 0;K=Array.isArray?Array.isArray:function(t){return"[object Array]"===Object.prototype.toString.call(t)};var L=K,N=0,U=void 0,W=void 0,z=function(t,e){Q[N]=t,Q[N+1]=e,N+=2,2===N&&(W?W(a):R())},B="undefined"!=typeof window?window:void 0,G=B||{},H=G.MutationObserver||G.WebKitMutationObserver,I="undefined"==typeof self&&"undefined"!=typeof process&&"[object process]"==={}.toString.call(process),J="undefined"!=typeof Uint8ClampedArray&&"undefined"!=typeof importScripts&&"undefined"!=typeof MessageChannel,Q=new Array(1e3),R=void 0;R=I?o():H?s():J?u():void 0===B&&"function"==typeof require?f():c();var V=Math.random().toString(36).substring(2),X=void 0,Z=1,$=2,tt=0,et=function(){function t(t,e){this._instanceConstructor=t,this.promise=new t(p),this.promise[V]||x(this.promise),L(e)?(this.length=e.length,this._remaining=e.length,this._result=new Array(this.length),0===this.length?A(this.promise,this._result):(this.length=this.length||0,this._enumerate(e),0===this._remaining&&A(this.promise,this._result))):S(this.promise,C())}return t.prototype._enumerate=function(t){for(var e=0;this._state===X&&e<t.length;e++)this._eachEntry(t[e],e)},t.prototype._eachEntry=function(t,e){var n=this._instanceConstructor,r=n.resolve;if(r===h){var o=void 0,i=void 0,s=!1;try{o=t.then}catch(u){s=!0,i=u}if(o===l&&t._state!==X)this._settledAt(t._state,e,t._result);else if("function"!=typeof o)this._remaining--,this._result[e]=t;else if(n===nt){var c=new n(p);s?S(c,i):b(c,t,o),this._willSettleAt(c,e)}else this._willSettleAt(new n(function(e){return e(t)}),e)}else this._willSettleAt(r(t),e)},t.prototype._settledAt=function(t,e,n){var r=this.promise;r._state===X&&(this._remaining--,t===$?S(r,n):this._result[e]=n),0===this._remaining&&A(r,this._result)},t.prototype._willSettleAt=function(t,e){var n=this;j(t,void 0,function(t){return n._settledAt(Z,e,t)},function(t){return n._settledAt($,e,t)})},t}(),nt=function(){function t(e){this[V]=P(),this._result=this._state=void 0,this._subscribers=[],p!==e&&("function"!=typeof e&&Y(),this instanceof t?M(this,e):q())}return t.prototype["catch"]=function(t){return this.then(null,t)},t.prototype["finally"]=function(t){var n=this,r=n.constructor;return e(t)?n.then(function(e){return r.resolve(t()).then(function(){return e})},function(e){return r.resolve(t()).then(function(){throw e})}):n.then(t,t)},t}();return nt.prototype.then=l,nt.all=O,nt.race=k,nt.resolve=h,nt.reject=F,nt._setScheduler=n,nt._setAsap=r,nt._asap=z,nt.polyfill=D,nt.Promise=nt,nt.polyfill(),nt});
+
+/**
+ * Created by yangchao on 2019-3-28.
+ * v2.0
+ * last update: 2019-6-3
+ */
+
+/**
+ *
+ 事件与钩子都允许注册多次。它们的区别在于，每个事件回调相互独立，事件参数彼此不影响，
+ 而钩子在处理函数中会有操作修改上下文数据context的场景，同一个钩子被注册多次时，会共享一份上下文数据
+ */
+
+(function (scope) {
+  'use strict';
+
+  if (scope.csdk) return;
+
+  var noop = function () { };
+  var isObject = function (obj) {
+    return Object.prototype.toString.call(obj) === '[object Object]';
+  };
+  var mergeObject_ = function (dest, source) {
+    Object.keys(source).forEach(function (name) {
+      var oldValue = dest[ name ];
+      var newValue = source[ name ];
+      if (isObject(oldValue) && isObject(newValue)) {
+        dest[ name ] = mergeObject_(oldValue, newValue);
+      } else {
+        dest[ name ] = newValue;
+      }
+    });
+    return dest;
+  };
+  var mergeObject = function (dest) {
+    var sources = Array.prototype.slice.call(arguments, 1);
+    sources.forEach(function (source) { mergeObject_(dest, source) });
+    return dest;
+  };
+  var deepClone = function (obj) {
+    return JSON.parse(JSON.stringify(obj));
+  };
+
+  //兼容IE8 扩展indexOf方法
+  if (!Array.prototype.indexOf) {
+    Array.prototype.indexOf = function (elt /*, from*/) {
+      var len = this.length >>> 0;
+      var from = Number(arguments[ 1 ]) || 0;
+      from = (from < 0)
+        ? Math.ceil(from)
+        : Math.floor(from);
+      if (from < 0)
+        from += len;
+      for (; from < len; from++) {
+        if (from in this &&
+          this[ from ] === elt)
+          return from;
+      }
+      return -1;
+    };
+  }
+
+  var _eventPool = {};
+  var _hookPool = {};
+  var _middlewares = {};
+
+  var csdk = {
+    _: {
+      runHook: function (hookName, context) {
+        var that = this;
+        var handlers = _hookPool[ hookName ];
+        if (handlers instanceof Array) {
+          var len = handlers.length;
+          for (var i = 0; i < len; i++) {
+            //每一个钩子，都共享一份上下文数据context
+            try {
+              handlers[ i ].call(that, context);
+            } catch (ex) {
+              console.log(ex);
+            }
+          }
+        }
+      },
+      emitEvent: function (eventName, params) {
+        var handlers = _eventPool[ eventName ];
+        if (handlers instanceof Array) {
+          var len = handlers.length;
+          for (var i = 0; i < len; i++) {
+            //简单的保证事件之间参数不相互影响
+            try {
+              //var e = JSON.parse(JSON.stringify(params));
+              //TODO 暂时直接传入params，后续写一个clone方法，避免参数干扰
+              handlers[ i ].call(null, params);
+            } catch (ex) { }
+          }
+        }
+      },
+      runMiddleware: function(name, params) {
+        var handlers = _middlewares[name];
+        var promise = Promise.resolve(params);
+        handlers = handlers ? handlers.slice(0) : [];
+        while (handlers.length) {
+          var middleware = handlers.shift();
+          promise = promise.then(middleware.resolved, middleware.rejected);
+        }
+        return promise;
+      }
+    },
+    event: {
+      /**
+       * 用于客开代码中注册表单生命周期事件
+       * @param eventName
+       * @param handler
+       */
+      on: function (eventName, handler) {
+        if (typeof handler === 'function') {
+          if (_eventPool[ eventName ] instanceof Array) {
+            _eventPool[ eventName ].push(handler);
+          } else {
+            _eventPool[ eventName ] = [ handler ];
+          }
+        } else {
+          throw new Error('handler is not a function on csdk.event.on');
+        }
+        return function () {
+          csdk.event.off(eventName, handler);
+        }
+      },
+      off: function (eventName, handler) {
+        var handlers = _eventPool[ eventName ];
+        if (handlers instanceof Array) {
+          if (handler) {
+            var index = handlers.indexOf(handler);
+            if (index !== -1) {
+              handlers.splice(index, 1);
+            }
+          } else {
+            handlers.splice(0);
+          }
+        }
+      }
+    },
+    hook: function (hookName, handler) {
+      if (typeof handler === 'function') {
+        if (_hookPool[ hookName ] instanceof Array) {
+          _hookPool[ hookName ].push(handler);
+        } else {
+          _hookPool[ hookName ] = [ handler ];
+        }
+      } else {
+        throw new Error('handler is not a function on csdk.hook');
+      }
+    },
+    middleware: function(name, opt) {
+      if (!_middlewares[name]) _middlewares[name] = [];
+      var handlers = _middlewares[name];
+      var priority = typeof opt.priority === 'number' ? opt.priority : 20;
+      priority = Math.min(priority, 10000);
+      priority = Math.max(priority, -10000);
+      var middleware = {
+        priority: priority,
+        resolved: opt.success,
+        rejected: opt.error
+      };
+      var appended = false;
+      for (var i = 0, l = handlers.length; i < l; ++i) {
+        var current = handlers[i];
+        if (current.priority < middleware.priority) {
+          handlers.splice(i, 0, middleware);
+          appended = true;
+          break;
+        }
+      }
+      if (!appended) {
+        handlers.push(middleware);
+      }
+      return function() {
+        for (var i = 0, l = handlers.length; i < l; ++i) {
+          if (handlers[i] === middleware) {
+            return handlers.splice(i, 1);
+          }
+        }
+      }
+    },
+    ctrl: {
+      /**
+       * 用于客开注册替换标准控件的接口，如果注册了某个控件的实现，表单在渲染时不使用官方控件，直接使用客开实现
+       * @param ctrlType
+       * @param handler
+       */
+      register: function (ctrlType, handler) {
+        throw new Error('csdk.ctrl.register is not implemented');
+      },
+      /**
+       * 根据控件类型获取具体实现的接口
+       * @param ctrlType
+       */
+      getInstance: function (ctrlType) {
+        throw new Error('csdk.ctrl.getInstance is not implemented');
+      },
+      destroy: function (ctrlType) {
+        throw new Error('csdk.ctrl.destroy is not implemented');
+      }
+    },
+    component: (function () {
+      function XComponent(opt) {
+        var ctx = this;
+        var option = opt.option;
+        var proto = opt.proto;
+        var cate = opt.category;
+        this._isDestroyed = false;
+        this._isBeingDestroyed = false;
+        // mix data
+        for (var i in option) {
+          this[ '$' + i ] = option[ i ];
+        }
+        this.$option = option;
+        this.$events = [];
+        this.$data = cate === 'form:field' ? csdk.core.getFieldData({
+          ref: this.$ref,
+          clientId: this.$clientId,
+          fieldId: this.$fieldId,
+          recordId: this.$recordId || '',
+          tableName: this.$recordId ? this.$tableName : ''
+        }) : {};
+        // mix method
+        for (var i in proto) {
+          this[ i ] = proto[ i ];
+        }
+        // watch data
+        this.$fieldWatcher = this.$on(this.$uuid, function () {
+          if (ctx._isDestroyed || ctx._isBeingDestroyed) return;
+          ctx.$update();
+        });
+      }
+      XComponent.prototype = {
+        constructor: XComponent,
+        $init: function (param) {
+          // opt = {
+          //   option: {
+          //     uuid: '',
+          //     scope: '',
+          //     fieldId: '',
+          //     recordId: '',
+          //     tableName: '',
+          //     container: HTMLElement
+          //   },
+          //   proto: {
+          //     init: function() {}
+          //     ...
+          //   }
+          // }
+          var ctx = this;
+          var returned = this.init(this.$option, this.$container);
+          if (returned && returned.then) {
+            // 异步渲染
+            returned.then(function () {
+              ctx.$emit(context.EVENT_RENDERED);
+            }, function (err) {
+              ctx.$emit(context.EVENT_RENDERED, { error: err });
+            });
+          } else {
+            // 同步渲染
+            Promise.resolve().then(function() {
+              // 不要问为什么，问就是不知道
+              Promise.resolve().then(function() {
+                ctx.$emit(context.EVENT_RENDERED);
+              });
+            });
+          }
+        },
+        $update: function () {
+          this.$data = csdk.core.getFieldData({
+            ref: this.$ref,
+            clientId: this.$clientId,
+            fieldId: this.$fieldId,
+            recordId: this.$recordId || '',
+            tableName: this.$recordId ? this.$tableName : ''
+          });
+          var ctx = this;
+          var returned = this.update();
+          if (returned && returned.then) {
+            returned.then(function () {
+              ctx.$emit(context.EVENT_UPDATED);
+            }, function (err) {
+              ctx.$emit(context.EVENT_UPDATED, { error: err });
+            });
+          } else {
+            Promise.resolve().then(function() {
+              ctx.$emit(context.EVENT_UPDATED);
+            });
+          }
+        },
+        $destroy: function () {
+          if (this._isDestroyed || this._isBeingDestroyed) return;
+          this._isBeingDestroyed = true;
+          this.$events.splice(0).forEach(function (unbind) {
+            unbind();
+          });
+          var ctx = this;
+          var returned = this.destroy();
+          if (returned && returned.then) {
+            returned.then(function () {
+              ctx._isDestroyed = true;
+              ctx._isBeingDestroyed = false;
+              ctx.$emit(context.EVENT_DESTROYED);
+            }, function (err) {
+              ctx._isDestroyed = true;
+              ctx._isBeingDestroyed = false;
+              ctx.$emit(context.EVENT_DESTROYED, { error: err });
+            });
+          } else {
+            this._isDestroyed = true;
+            this._isBeingDestroyed = false;
+            ctx.$emit(context.EVENT_DESTROYED);
+          }
+        },
+        $t: function (str, replacer) {
+          return csdk.core.isPC() ? top.$.i18n(str, replacer) : cmp.i18n(str, replacer);
+        },
+        $set: function (data) {
+          csdk.core.setFieldData({
+            ref: this.$ref,
+            clientId: this.$clientId,
+            fieldId: this.$fieldId,
+            recordId: this.$recordId,
+            tableName: this.$tableName,
+            fieldData: data
+          });
+          this.$data = csdk.core.getFieldData({
+            ref: this.$ref,
+            clientId: this.$clientId,
+            fieldId: this.$fieldId,
+            recordId: this.$recordId || '',
+            tableName: this.$recordId ? this.$tableName : ''
+          });
+        },
+        $on: function (el, type, fn) {
+          var ctx = this;
+          var isDomEvt = true;
+          var rawUnbind;
+          if (typeof el === 'string') {
+            fn = type;
+            type = el;
+            isDomEvt = false;
+          }
+          var events = this.$events;
+          var listener = isDomEvt ? function (evt) {
+            return fn && fn(evt);
+          } : function (evt) {
+            if (type === ctx.$uuid || evt.type === ctx.$uuid) {
+              return fn && fn(evt);
+            }
+          };
+          var unbind = function () {
+            if (isDomEvt) {
+              el.removeEventListener(type, listener, false);
+            } else {
+              rawUnbind();
+            }
+            for (var i = 0, l = events.length; i < l; ++i) {
+              if (events[ i ] === listener) {
+                events.splice(i, 1);
+                break;
+              }
+            }
+          };
+          if (isDomEvt) {
+            el.addEventListener(type, listener, false);
+          } else {
+            rawUnbind = csdk.event.on(type, listener);
+          }
+          events.push(unbind);
+          return unbind;
+        },
+        $emit: function (el, type, evt) {
+          if (typeof el === 'string') {
+            evt = type;
+            type = el;
+            evt = evt || {};
+            evt.type = this.$uuid;
+            return csdk._.emitEvent(type, evt);
+          } else {
+            // 待支持dom事件
+          }
+        },
+        init: function () { },
+        update: function () { },
+        destroy: function () { },
+        beforeSave: function () { },
+        afterSave: function () { }
+      };
+
+      var __cached__ = {};
+      var __instanced__ = {};
+      var getDef = function (name) {
+        return __cached__[ name ] && __cached__[ name ].registry;
+      };
+      var getInstalledDef = function (name) {
+        var def = __cached__[ name ];
+        if (def && def.installed.state === 'success') {
+          return def.registry;
+        }
+        return null;
+      };
+      var flushCommonErr = function (err) {
+        console.error(err);
+      };
+      var context = {
+        __cached__: __cached__,
+        __instanced__: __instanced__,
+        EVENT_RENDERED: 'com.seeyon.form.widget.rendered',
+        EVENT_UPDATED: 'com.seeyon.form.widget.updated',
+        EVENT_DESTROYED: 'com.seeyon.form.widget.destroyed',
+        Super: XComponent,
+        has: function (name) {
+          return !!getDef(name);
+        },
+        get: function(name) {
+          return getInstalledDef(name);
+        },
+        register: function (isInternal, name, factory) {
+          var cached = __cached__;
+          var rspace = /\s+/;
+          var registry;
+          // 注册自定义控件
+          // @param name          自定义控件的inputType
+          // @param factory       自定义控件实现
+          // 注册标准控件
+          // @param isInternal    为true即代表注册标准控件
+          // @param name          控件的数据域id
+          // @param factory       标准控件实现
+          if (typeof isInternal === 'string') {
+            factory = name;
+            name = isInternal;
+            isInternal = false;
+          }
+          isInternal = !!isInternal;
+          name = name.replace(/^\s+|\s+$/);
+          if (rspace.test(name)) {
+            name = name.split(rspace);
+          }
+          if (name instanceof Array) {
+            for (var i = 0, l = name.length; i < l; ++i) {
+              this.register(isInternal, name[i], factory);
+            }
+            return;
+          }
+          // 1. 校验通用参数
+          if (cached[ name ]) {
+            // 覆盖策略待定
+            console.warn(name + ' already registered. Last registered will be replaced.');
+          }
+          try {
+            registry = factory();
+          } catch (ex) {
+            return flushCommonErr(ex);
+          }
+          if (!registry) {
+            return flushCommonErr(name + ' implemented nothing.');
+          }
+          if (!registry.type) {
+            registry.type = 'raw';
+          }
+          if (!registry.category) {
+            registry.category = 'form:field';
+          }
+          // 2. 控件通用接口
+          registry.plugin = mergeObject({
+            install: noop,
+            uninstall: noop,
+            requiredAssert: function (data) { return !!data.value },
+            fieldLengthAssert: function (data) { return true },
+            validAssert: function (data) { return true }
+          }, registry.plugin || {});
+          if (!registry.implement) {
+            return flushCommonErr(name + ' does not implement.');
+          }
+          // registry = {
+          //   type: 'raw|vue',
+          //   category: 'form:field|form:table-button', 表单自定义控件/明细表自定义按钮
+          //   plugin: {
+          //     install: function () { },
+          //     uninstall: function () { },
+          //     requireAssert: function () { return true; },
+          //     fieldLengthAssert: function () { return true; },
+          //     validAssert: function () { return true; }
+          //   },
+          //   implement: {
+          //     init: function () { },
+          //     update: function () { },
+          //     destroy: function () { }
+          //   }
+          // }
+          var installed = {
+            state: '0',
+            path: '',
+            result: {},
+            error: null,
+            readyQ: []
+          };
+          cached[ name ] = {
+            tuple: name,
+            isInternal: isInternal,
+            registry: registry,
+            installed: installed
+          };
+          // 3. 标准控件直接自动安装
+          // TODO: 改造自定义控件自动加载
+          if (isInternal) {
+            this.install(name);
+          }
+        },
+        install: function (name, opt) {
+          var cached = __cached__;
+          if (!cached[ name ]) {
+            return console.error(name + ' not found');
+          }
+          var installed = cached[ name ].installed;
+          var registry = cached[ name ].registry;
+          var installCtx = deepClone(opt || {});
+          var flushInstallErr = function (err) {
+            err = err || 'uncaught';
+            installed.state = 'fail';
+            installed.error = err;
+            console.error(name + ' meet an installing exception, this may result component render failed. see:\n', err);
+          };
+          var flushInstallReady = function () {
+            installed.state = 'success';
+            installed.readyQ.splice(0).forEach(function (q) {
+              var opt = q instanceof Array ? q[ 0 ] : q;
+              var cb = q instanceof Array ? q[ 1 ] : noop;
+              context.instantiate(opt).then(cb);
+            });
+          };
+          if (installed.state === 'installing') {
+            // install是异步的
+            return;
+          }
+          if (installed.state !== '0') {
+            // install完成
+            return;
+          }
+          // 1.执行安装脚本
+          // 2.安装成功后，如果有实例化队列，则立即实例化
+          // 3.uninstall时机不明确，暂未实现
+          installed.state = 'installing';
+          try {
+            var returned = registry.plugin.install(installCtx);
+            if (returned && returned.then) {
+              var p = returned.then(
+                flushInstallReady,
+                flushInstallErr
+              );
+              p[ 'catch' ](flushInstallErr);
+            } else {
+              if (typeof returned === 'undefined') {
+                flushInstallReady();
+              } else {
+                flushInstallErr(returned);
+              }
+            }
+          } catch (ex) {
+            flushInstallErr(ex);
+          }
+        },
+        instantiate: function (opt) {
+          var cached = __cached__;
+          var instanced = __instanced__;
+          var widgetName = opt.component;
+          var rejectWith = function (reject, err) {
+            console.error(err);
+            reject(err[ 0 ]);
+          };
+          if (!cached[ widgetName ]) {
+            return new Promise(function (resolve, reject) {
+              rejectWith(reject, [ widgetName + ' not registered' ]);
+            });
+          }
+          var registry = cached[ widgetName ].registry;
+          var installed = cached[ widgetName ].installed;
+          if (installed.state === '0' || installed.state === 'installing') {
+            return new Promise(function (resolve) {
+              installed.readyQ.push([ opt, resolve ]);
+            });
+          }
+          if (installed.state !== 'success') {
+            return new Promise(function (resolve, reject) {
+              rejectWith(reject, [
+                name + ' meet an installing exception, this may result component render failed. see:\n',
+                installed.error
+              ]);
+            });
+          }
+          var proto = registry.implement;
+          if (registry.category === 'form:table-button') {
+            proto = mergeObject({
+              handleClick: function() {
+                throw new Error('"' + widgetName + '" implement.handleClick is not implemented');
+              }
+            }, proto);
+          }
+          var instance = new XComponent({
+            option: opt,
+            proto: proto,
+            category: registry.category
+          });
+          instanced[ opt.uuid ] = { type: name, item: instance, called: {} };
+          var promise = Promise.resolve(instance);
+          promise.then(function() { instance.$init(); });
+          return promise;
+        },
+        destroy: function (id) {
+          var instanced = __instanced__;
+          var instance = instanced[ id ] && instanced[ id ].item;
+          if (instance) {
+            instance.$destroy();
+            instance = null;
+            delete instanced[ id ];
+          }
+        },
+        call: function(widgetId, methodName, args) {
+          return new Promise(function(resolve, reject) {
+            var instanced = __instanced__;
+            var called = instanced[widgetId].called;
+            var widget = instanced[widgetId].item;
+            var blockMode = /[!]$/.test(methodName);
+            args = args || [];
+            methodName = methodName.replace(/[!]$/, '');
+            if (!(args instanceof Array)) args = [args];
+            if (widget) {
+              if (typeof widget[methodName] === 'function') {
+                if (blockMode && called[methodName]) {
+                  resolve();
+                } else {
+                  called[methodName] = called[methodName] || 0;
+                  called[methodName]++;
+                  var cb = function() { called[methodName]-- };
+                  var res, err;
+                  try {
+                    res = widget[methodName].apply(widget, args);
+                  } catch (ex) {
+                    err = ex;
+                  } finally {
+                    if (res && typeof res.then === 'function') {
+                      res.then(cb, cb);
+                    } else {
+                      cb();
+                    }
+                  }
+                  resolve(res);
+                  if (err) throw err;
+                }
+              } else {
+                reject('"' + methodName + '" is not a function');
+              }
+            } else {
+              reject('"' + widgetId + '" has not instantiated yet');
+            }
+          })
+        },
+        on: function (type, fn) {
+          return csdk.event.on(type, fn);
+        },
+        emit: function(type, args) {
+          return csdk._.emitEvent(type, args);
+        },
+        requiredAssert: function (widgetName, data) {
+          var widget = getDef(widgetName);
+          return widget && widget.plugin.requiredAssert(data);
+        },
+        fieldLengthAssert: function (widgetName, data, length) {
+          var widget = getDef(widgetName);
+          return widget && widget.plugin.fieldLengthAssert(data, length);
+        },
+        validAssert: function (widgetName, data) {
+          var widget = getDef(widgetName);
+          return widget && widget.plugin.validAssert(data);
+        }
+      };
+
+      return context;
+    }()),
+    core: {
+      /***
+       * 根据字段id返回对应字段的数据,如果是主表字段，只传fieldId
+       * @param fieldId 如field0001
+       * @param tableName 明细表名称，只在请求明细表字段信息时传入
+       * @param recordId 明细表行id，只在请求明细表字段信息时传入
+       */
+      getFieldData: function (fieldId, tableName, recordId) {
+        throw new Error('csdk.core.getFieldData is not implemented');
+      },
+      /**
+       * 返回表单所有字段的数据（前端所有能取到的字段，后台未返回到前端的字段是取不到的）
+       */
+      getFormData: function () {
+        throw new Error('csdk.core.getFormData is not implemented');
+      },
+      /**
+       * 获取表单summaryId，affairId，templateId，moduleId以及视图权限等信息
+       */
+      getMetaData: function () {
+        throw new Error('csdk.core.getMetaData is not implemented');
+      },
+      /**
+       *获取需要提交到后台的表单数据
+       */
+      getSubmitData: function () {
+        throw new Error('csdk.core.getSubmitData is not implemented');
+      },
+      /**
+       * 明细表筛选条件保存到后端，callback中获取对应conditionId进行前后端交互
+       */
+      getFormsonsFilterData: function (callback) {
+        /*throw new Error('csdk.core.getFormsonsFilterData is not implemented');*/
+        callback();
+      },
+      /**
+       * 根据某个字段的描述设置该字段的值
+       * @supported
+       CAP3_PC: none;
+       CAP3_M3: none;
+       CAP3_微协同: none;
+       CAP4_PC：v7.1+
+       CAP4_M3: v7.1+
+       CAP4_微协同: v7.1+
+       * @
+       * @param options
+       */
+      setFieldData: function (options) {
+        throw new Error('csdk.core.setFieldData is not implemented');
+      },
+      /**
+       * 通过data更新表单视图数据，data为后台返回的结构
+       * @param data
+       */
+      patchData: function (data) {
+        throw new Error('csdk.core.patchData is not implemented');
+      },
+      /**
+       * 预提交的接口
+       */
+      preSave: function () {
+        throw new Error('csdk.core.preSave is not implemented');
+      },
+      /**
+       * 获取目标明细表当前选中行记录,返回record对象或null
+       * @param tableName
+       */
+      getSelectedRecord: function (tableName) {
+        throw new Error('csdk.core.getSelectedRecord is not implemented');
+      },
+      /**
+       * 删除目标明细表的指定行记录
+       */
+      deleteRecords: function (opts, callback) {
+        throw new Error('csdk.core.deleteRecords is not implemented');
+      },
+      deleteRecord: function (opts, callback) {
+        throw new Error('csdk.core.deleteRecord is not implemented');
+      },
+      /**
+       * 增加明细行
+       */
+      addRecord: function (opts, callback) {
+        throw new Error('csdk.core.addRecord is not implemented');
+      },
+      /**
+       * 拷贝明细行
+       */
+      copyRecord: function (opts, callback) {
+        throw new Error('csdk.core.copyRecord is not implemented');
+      },
+      /**
+      * 目前根据特征值判断，后续要精确，需要每个端都实现一次
+      */
+      getCapVersion: function () {
+        if (window.cmp) {
+          //移动端根据s3scope来判断
+          return window.s3scope ? 'cap3' : 'cap4';
+        } else {
+          return window.bpmCacheMap ? 'cap3' : 'cap4';
+        }
+      },
+      isPC: function () {
+        //判断是否有cmp
+        return window.cmp ? false : true;
+      },
+      isM3: function () {
+        return window.cmp && window.cmp.platform && window.cmp.platform.CMPShell ? true : false;
+      },
+      /**
+       * 是否轻表单，默认返回false，在轻表单中实现逻辑，返回true
+       * @returns {boolean}
+       */
+      isLightForm: function () {
+        return false;
+      }
+
+    },
+    i18n: {
+      /**
+       * 根据key返回当前语言环境对应的国际化文本
+       * @param key
+       */
+      prop: function (key) {
+        throw new Error('csdk.i18n.prop is not implemented');
+      },
+      /**
+       * 获取当前浏览器语言环境
+       */
+      lang: function () {
+        throw new Error('csdk.i18n.lang is not implemented');
+      }
+    },
+    util: {
+      /**
+       * 打开遮罩
+       */
+      openMask: function () {
+        throw new Error('csdk.util.openMask is not implemented');
+      },
+      /**
+       * 关闭遮罩
+       */
+      closeMask: function () {
+        throw new Error('csdk.util.closeMask is not implemented');
+      },
+      /**
+       * 上传文件的接口
+       * @param callback
+       */
+      uploadFile: function (callback) {
+        throw new Error('csdk.util.uploadFile is not implemented');
+      },
+      /**
+       * 消息弹框的接口
+       * @param msg
+       */
+      alert: function (msg) {
+        throw new Error('csdk.util.alert is not implemented');
+      },
+      /**
+       * confirm弹窗
+       * @param msg
+       */
+      confirm: function (msg) {
+        throw new Error('csdk.util.confirm is not implemented');
+      },
+      /**
+       * 异步加载资源文件
+       */
+      loadFile: function () {
+        throw new Error('csdk.util.loadFile is not implemented');
+      },
+      /**
+       * ajax接口
+       * @param options
+       * @param callback
+       */
+      ajax: function (options, callback) {
+        throw new Error('csdk.util.ajax is not implemented');
+      }
+    },
+    'extends':{
+      selectOrg: null
+    }
+  };
+
+  csdk.version = '2.0';
+  scope.csdk = csdk;
+
+})(this);
+(function () { if (window.csdk) { window.csdk._.emitEvent('pluginChecked', '0'); } })();

@@ -1,0 +1,21 @@
+# 订单审核工具 - 服务端完整依赖（包含打包工具）
+
+# FastAPI 和 ASGI 服务器
+fastapi>=0.104.0
+uvicorn[standard]>=0.24.0
+
+# 爬虫相关
+playwright>=1.40.0
+requests>=2.31.0
+beautifulsoup4>=4.12.0
+lxml>=4.9.0
+
+# 数据验证
+pydantic>=2.0.0
+
+# 打包工具
+pyinstaller>=6.0.0
+
+# 可选：性能优化
+# aiofiles>=23.0.0  # 异步文件操作
+# orjson>=3.9.0     # 更快的 JSON 解析
