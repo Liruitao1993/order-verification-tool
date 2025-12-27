@@ -63,3 +63,5 @@ python run_crawler.py --order_number SCXQ202511059 --output_file crawler_result_
 ----
 
 如需我将 `ZHIPU_API_KEY` 从 `.env` 自动加载或帮你添加一个基本的 CI workflow，请告诉我。
+
+<img width="1920" height="1029" alt="5df139881b8b25e1a46d3d5b5e5f6e8d" src="https://github.com/user-attachments/assets/d2387645-b211-4368-870c-2c10b4726ee5" />
