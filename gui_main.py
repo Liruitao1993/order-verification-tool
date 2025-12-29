@@ -584,16 +584,42 @@ class MainWindow(QMainWindow):
         lines = []
         prefix = "  " * indent
 
-        for key, value in data.items():
-            if isinstance(value, dict):
-                lines.append(f"{prefix}{key}:")
-                lines.append(self.format_dict_to_string(value, indent + 1))
-            elif isinstance(value, list):
-                lines.append(f"{prefix}{key}: {value}")
-            else:
-                lines.append(f"{prefix}{key}: {value}")
+        try:
+            for key, value in data.items():
+                if isinstance(value, dict):
+                    lines.append(f"{prefix}{key}:")
+                    # 递归处理嵌套字典
+                    nested_str = self.format_dict_to_string(value, indent + 1)
+                    if nested_str:
+                        lines.append(nested_str)
+                elif isinstance(value, list):
+                    # 处理列表
+                    if value and isinstance(value[0], dict):
+                        # 列表包含字典对象
+                        lines.append(f"{prefix}{key}:")
+                        for i, item in enumerate(value):
+                            if isinstance(item, dict):
+                                lines.append(f"{prefix}  [{i}]:")
+                                nested_str = self.format_dict_to_string(item, indent + 2)
+                                if nested_str:
+                                    lines.append(nested_str)
+                            else:
+                                lines.append(f"{prefix}  [{i}]: {item}")
+                    else:
+                        lines.append(f"{prefix}{key}: {value}")
+                else:
+                    lines.append(f"{prefix}{key}: {value}")
 
-        return "\n".join(lines)
+            return "\n".join(lines)
+        except Exception:
+            # 如果格式化失败，使用 json.dumps 作为后备方案
+            # 不要在这里调用 self.append_log，因为可能不在主线程
+            try:
+                import json
+                return json.dumps(data, ensure_ascii=False, indent=2)
+            except:
+                # 最后的后备方案：返回字符串表示
+                return str(data)
 
     def get_cache_file_path(self, order_number: str) -> str:
         """获取订单缓存文件路径"""
@@ -922,46 +948,87 @@ class MainWindow(QMainWindow):
 
     def on_order_info_extracted(self, order_info: dict):
         """订单信息提取完成"""
-        self.order_info = order_info
-        # 显示提取的订单信息
-        self.order_info_text.setPlainText(self.format_dict_to_string(order_info))
-        self.append_log(f"✅ 订单信息提取完成: {len(order_info)} 个字段")
+        try:
+            self.order_info = order_info
+            # 显示提取的订单信息
+            formatted = self.format_dict_to_string(order_info)
+            self.order_info_text.setPlainText(formatted)
+            self.append_log(f"✅ 订单信息提取完成: {len(order_info)} 个字段")
+        except Exception as e:
+            self.append_log(f"⚠️ 显示订单信息失败: {e}")
+            import traceback
+            traceback.print_exc()
 
     def on_config_info_extracted(self, config_info: dict):
         """配置信息提取完成"""
-        self.config_info = config_info
-        # 显示提取的配置信息
-        self.config_info_text.setPlainText(self.format_dict_to_string(config_info))
-        self.append_log(f"✅ 配置信息提取完成: {len(config_info)} 个字段")
+        try:
+            self.config_info = config_info
+            # 显示提取的配置信息
+            formatted = self.format_dict_to_string(config_info)
+            self.config_info_text.setPlainText(formatted)
+            self.append_log(f"✅ 配置信息提取完成: {len(config_info)} 个字段")
+        except Exception as e:
+            self.append_log(f"⚠️ 显示配置信息失败: {e}")
+            import traceback
+            traceback.print_exc()
 
     def on_verification_finished(self, success: bool, message: str, result: dict):
         """核查完成"""
-        import time
-        # 记录核查结束时间
-        self.verify_end_time = time.time()
-        # 记录总体结束时间
-        self.total_end_time = time.time()
+        try:
+            import time
+            # 记录核查结束时间
+            self.verify_end_time = time.time()
+            # 记录总体结束时间
+            self.total_end_time = time.time()
 
-        self.verify_button.setEnabled(True)
-        self.crawl_button.setEnabled(True)
-        self.stop_verify_button.setEnabled(False)  # 禁用停止按钮
-        self.reset_button.setEnabled(True)
-        self.progress_bar.setVisible(False)
+            self.verify_button.setEnabled(True)
+            self.crawl_button.setEnabled(True)
+            self.stop_verify_button.setEnabled(False)  # 禁用停止按钮
+            self.reset_button.setEnabled(True)
+            self.progress_bar.setVisible(False)
 
-        if success:
-            self.verification_result = result
-            self.verification_result_text.setPlainText(self.format_dict_to_string(result))
-            # 更新总体结论显示
-            self.update_overall_conclusion(result)
-            # 更新时间统计
-            self.update_time_stats()
-            QMessageBox.information(self, "成功", f"✅ {message}")
-        else:
-            # 核查失败，显示未知状态
-            self.update_overall_conclusion(None)
-            QMessageBox.critical(self, "失败", f"❌ {message}")
+            if success:
+                self.verification_result = result
+                try:
+                    formatted_result = self.format_dict_to_string(result)
+                    self.verification_result_text.setPlainText(formatted_result)
+                except Exception as format_err:
+                    self.append_log(f"⚠️ 格式化核查结果失败: {format_err}")
+                    # 使用简单的 json.dumps 作为后备
+                    import json
+                    self.verification_result_text.setPlainText(json.dumps(result, ensure_ascii=False, indent=2))
 
-        self.status_label.setText(message)
+                # 更新总体结论显示
+                try:
+                    self.update_overall_conclusion(result)
+                except Exception as conclusion_err:
+                    self.append_log(f"⚠️ 更新总体结论失败: {conclusion_err}")
+                    import traceback
+                    traceback.print_exc()
+
+                # 更新时间统计
+                self.update_time_stats()
+                QMessageBox.information(self, "成功", f"✅ {message}")
+            else:
+                # 核查失败，显示未知状态
+                try:
+                    self.update_overall_conclusion(None)
+                except Exception as conclusion_err:
+                    self.append_log(f"⚠️ 更新总体结论失败: {conclusion_err}")
+
+                QMessageBox.critical(self, "失败", f"❌ {message}")
+
+            self.status_label.setText(message)
+        except Exception as e:
+            self.append_log(f"❌ 处理核查完成时发生错误: {e}")
+            import traceback
+            traceback.print_exc()
+            # 确保界面状态恢复
+            self.verify_button.setEnabled(True)
+            self.crawl_button.setEnabled(True)
+            self.stop_verify_button.setEnabled(False)
+            self.reset_button.setEnabled(True)
+            self.progress_bar.setVisible(False)
 
     def update_overall_conclusion(self, result: Optional[Dict[str, Any]]):
         """更新总体结论显示"""

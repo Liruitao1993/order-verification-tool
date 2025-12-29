@@ -58,7 +58,10 @@ class VerificationWorkerThread(QThread):
                 return
 
             if not order_info:
-                self.finished_signal.emit(False, "订单信息提取失败", {})
+                error_msg = "订单信息提取失败：AI 返回的 JSON 格式错误或无法解析"
+                self.log_signal.emit(f"❌ {error_msg}")
+                self.log_signal.emit("💡 提示：请查看日志文件了解详细的错误信息")
+                self.finished_signal.emit(False, error_msg, {})
                 return
 
             # 处理多产品匹配
@@ -107,7 +110,10 @@ class VerificationWorkerThread(QThread):
                 return
 
             if not config_info:
-                self.finished_signal.emit(False, "配置信息提取失败", {})
+                error_msg = "配置信息提取失败：AI 返回的 JSON 格式错误或无法解析"
+                self.log_signal.emit(f"❌ {error_msg}")
+                self.log_signal.emit("💡 提示：请查看日志文件了解详细的错误信息")
+                self.finished_signal.emit(False, error_msg, {})
                 return
 
             # 处理多配置匹配
@@ -163,7 +169,10 @@ class VerificationWorkerThread(QThread):
                 self.log_signal.emit("✅ 步骤3完成: 核查比对完成")
                 self.finished_signal.emit(True, "核查成功", verification_result)
             else:
-                self.finished_signal.emit(False, "AI 核查失败，未返回结果", {})
+                error_msg = "AI 核查失败：AI 返回的 JSON 格式错误或无法解析"
+                self.log_signal.emit(f"❌ {error_msg}")
+                self.log_signal.emit("💡 提示：请查看日志文件了解详细的错误信息")
+                self.finished_signal.emit(False, error_msg, {})
 
         except Exception as e:
             self.log_signal.emit(f"核查异常: {str(e)}")

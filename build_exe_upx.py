@@ -11,6 +11,12 @@ import sys
 import subprocess
 import shutil
 
+# 设置控制台输出为 UTF-8
+if sys.platform == 'win32':
+    import io
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
+
 def clean_build_dirs():
     """清理构建目录"""
     dirs_to_clean = ['build', 'dist', '__pycache__']

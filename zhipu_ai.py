@@ -10,6 +10,8 @@
 import json
 import re
 import sys
+import os
+from datetime import datetime
 from typing import Optional, Dict, Any
 
 # 全局回调函数，用于将输出发送到 GUI
@@ -21,10 +23,52 @@ def set_log_callback(callback):
     _log_callback = callback
 
 def _print_log(message):
-    """打印日志，支持回调"""
+    """打印日志到控制台（不使用回调，避免线程安全问题）"""
     print(message)
-    if _log_callback:
-        _log_callback(str(message))
+    # 注意：不在工作线程中调用 _log_callback，避免跨线程 GUI 操作导致崩溃
+    # GUI 日志通过 VerificationWorkerThread 的 log_signal 信号传递
+
+def _save_error_json(json_str: str, raw_content: str, error_msg: str):
+    """保存错误的 JSON 到日志文件"""
+    try:
+        # 创建错误日志目录
+        error_log_dir = "json_error_logs"
+        if not os.path.exists(error_log_dir):
+            os.makedirs(error_log_dir)
+
+        # 生成文件名（带时间戳）
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"json_error_{timestamp}.txt"
+        filepath = os.path.join(error_log_dir, filename)
+
+        # 写入错误信息
+        with open(filepath, 'w', encoding='utf-8') as f:
+            f.write(f"=" * 60 + "\n")
+            f.write(f"JSON 解析错误日志\n")
+            f.write(f"时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+            f.write(f"=" * 60 + "\n\n")
+            f.write(f"错误信息:\n{error_msg}\n\n")
+            f.write(f"=" * 60 + "\n")
+            f.write(f"提取的 JSON 字符串:\n")
+            f.write(f"=" * 60 + "\n")
+            f.write(json_str)
+            f.write("\n\n")
+            f.write(f"=" * 60 + "\n")
+            f.write(f"AI 原始响应内容:\n")
+            f.write(f"=" * 60 + "\n")
+            f.write(raw_content)
+            f.write("\n\n")
+
+        # 只打印到控制台，不调用 _log_callback 避免线程问题
+        print(f"✅ 错误 JSON 已保存到: {filepath}")
+        # 不要在这里调用 _log_callback，因为它会调用 GUI 的 append_log
+        # 如果需要通知 GUI，应该通过信号机制而不是直接调用
+
+        return filepath
+    except Exception as e:
+        print(f"⚠️ 保存错误 JSON 失败: {e}")
+        # 同样不要在这里调用 _log_callback
+        return None
 
 
 class ZhipuAI:
@@ -215,6 +259,9 @@ class ZhipuAI:
                             _print_log(f"✗ JSON 解析失败: {je}")
                             _print_log(f"  JSON 内容前200字符: {json_str[:200]}")
 
+                            # 保存错误 JSON 到日志文件
+                            _save_error_json(json_str, raw_content, str(je))
+
                             # 1. 尝试修复格式错误的 JSON（包括缺失的逗号等）
                             try:
                                 _print_log("  尝试修复1: 修复格式错误的 JSON（缺失逗号、单引号等）...")
@@ -236,6 +283,7 @@ class ZhipuAI:
                                 _print_log(f"  ✗ 修复截断 JSON 失败: {repair_err}")
                                 _print_log(f"  提取到的内容为: {json_str[:500]}")
                                 _print_log(f"  原始响应内容前500字符: {raw_content[:500]}")
+                                _print_log(f"  ⚠️ 所有 JSON 修复尝试均失败，已将错误内容保存到日志文件")
                                 return None
                     else:
                         _print_log(f"✗ 未能在响应中找到 JSON 结构")
