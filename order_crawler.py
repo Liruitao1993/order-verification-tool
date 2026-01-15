@@ -205,23 +205,45 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
         return '\n'.join(html_parts)
     
     async with async_playwright() as p:
-        # Launch Edge browser with better window settings
-        browser = await p.chromium.launch(
-            channel="msedge",  # Use Microsoft Edge instead of Chromium
-            headless=False,
-            args=[
-                '--start-fullscreen',  # Start in fullscreen mode (F11 mode)
-                '--start-maximized',  # Try to maximize window
-                '--window-size=1920,1080',  # Set specific window size
-                '--no-sandbox',  # Disable sandbox for better compatibility
-                '--disable-setuid-sandbox',
-                '--disable-dev-shm-usage',
-                '--disable-extensions',
-                '--disable-web-security',  # Disable web security for automation
-                '--force-device-scale-factor=1',  # Disable zoom
-                '--disable-blink-features=AutomationControlled',  # Hide automation indicators
-            ]
-        )
+        # 尝试多种浏览器启动方式，增强兼容性
+        browser = None
+        launch_errors = []
+        
+        # 候选浏览器配置列表
+        browser_configs = [
+            {"channel": "msedge", "name": "Microsoft Edge"},
+            {"channel": "chrome", "name": "Google Chrome"},
+            {"channel": None, "name": "Bundled Chromium"}
+        ]
+        
+        for config in browser_configs:
+            try:
+                print(f"尝试启动浏览器: {config['name']}...")
+                launch_args = {
+                    "headless": False,
+                    "args": [
+                        '--start-maximized',
+                        '--no-sandbox',
+                        '--disable-setuid-sandbox',
+                        '--disable-dev-shm-usage',
+                        '--disable-blink-features=AutomationControlled',
+                    ]
+                }
+                if config["channel"]:
+                    launch_args["channel"] = config["channel"]
+                
+                browser = await p.chromium.launch(**launch_args)
+                print(f"成功启动浏览器: {config['name']}")
+                break
+            except Exception as e:
+                error_msg = str(e)
+                launch_errors.append(f"{config['name']}: {error_msg}")
+                print(f"启动 {config['name']} 失败: {error_msg}")
+                continue
+        
+        if not browser:
+            error_details = "\n".join(launch_errors)
+            raise Exception(f"无法启动任何浏览器。请确保已安装 Edge 或 Chrome，或者运行 'playwright install chromium'。\n错误详情:\n{error_details}")
         page = await browser.new_page()
 
         # Set viewport size for better page display

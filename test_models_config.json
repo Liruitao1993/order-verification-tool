@@ -1,0 +1,13 @@
+[
+  {
+    "id": "test_001",
+    "name": "智谱GLM-4 Flash",
+    "provider": "智谱AI",
+    "api_key": "test_key_123",
+    "base_url": "https://open.bigmodel.cn/api/paas/v4",
+    "model": "glm-4-flash",
+    "enabled": true,
+    "created_at": "2026-01-08 12:20:46",
+    "last_used": ""
+  }
+]

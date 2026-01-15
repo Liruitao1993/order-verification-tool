@@ -31,8 +31,14 @@ def _print_log(message):
 def _save_error_json(json_str: str, raw_content: str, error_msg: str):
     """保存错误的 JSON 到日志文件"""
     try:
-        # 创建错误日志目录
-        error_log_dir = "json_error_logs"
+        # 创建错误日志目录（使用程序所在目录）
+        if getattr(sys, 'frozen', False):
+            # 打包后的 EXE，使用 EXE 所在目录
+            program_dir = os.path.dirname(sys.executable)
+        else:
+            # Python 脚本，使用当前工作目录
+            program_dir = os.getcwd()
+        error_log_dir = os.path.join(program_dir, "json_error_logs")
         if not os.path.exists(error_log_dir):
             os.makedirs(error_log_dir)
 
@@ -72,26 +78,36 @@ def _save_error_json(json_str: str, raw_content: str, error_msg: str):
 
 
 class ZhipuAI:
-    """智普AI GLM AI助手"""
-    
-    def __init__(self, api_key: str, model: str = "glm-4.6v"):
+    """智普AI GLM AI助手 - 支持SDK和通用OpenAI兼容API"""
+
+    def __init__(self, api_key: str, model: str = "glm-4.6v", config=None):
         """
         初始化智普AI GLM AI
-        
+
         Args:
             api_key: 智普AI API Key
-            model: 模型名称，默认为glm-4.6v
+            model: 默认模型名称，默认为glm-4.6v
+            config: 配置对象（ConfigParser），用于读取不同步骤的模型配置
         """
         self.api_key = api_key
         self.model = model
-        
+        self.config = config
+
+        # 初始化模型配置管理器（用于通用API调用）
+        try:
+            from model_config_manager import ModelConfigManager
+            self.model_config_manager = ModelConfigManager()
+        except Exception as e:
+            _print_log(f"警告: 无法加载模型配置管理器: {e}")
+            self.model_config_manager = None
+
         try:
             import zhipuai
             # 使用官方SDK
             self.client = zhipuai.ZhipuAI(api_key=api_key)
-            _print_log(f"智普AI {model} 已初始化")
+            _print_log(f"智普AI SDK已初始化 (默认模型: {model})")
         except ImportError:
-            _print_log("错误: 未安装zhipuai库，请运行: pip install zhipuai")
+            _print_log("警告: 未安装zhipuai库，通用API调用仍可用，但SDK模式不可用")
             self.client = None
 
     def _clean_html(self, html: str) -> str:
@@ -129,16 +145,18 @@ class ZhipuAI:
         self,
         content: str,
         content_type: str = "html",
-        prompt: Optional[str] = None
+        prompt: Optional[str] = None,
+        model: Optional[str] = None
     ) -> Optional[Dict[str, Any]]:
         """
         分析订单内容（支持HTML或文本）
-        
+
         Args:
             content: 要分析的内容
             content_type: 内容类型 ("html" 或 "text")
             prompt: 自定义提示词 (可选)
-            
+            model: 指定使用的模型 (可选，如未提供则使用默认模型或从配置读取)
+
         Returns:
             提取的订单信息字典
         """
@@ -146,6 +164,12 @@ class ZhipuAI:
             if not self.client:
                 _print_log("错误: 智普AI客户端未初始化")
                 return None
+
+            # 确定使用的模型
+            if model is None:
+                # 如果未指定模型，使用默认模型
+                model = self.model
+            _print_log(f"使用模型: {model}")
             
             # 如果是 HTML，先进行清理
             if content_type == "html":
@@ -180,21 +204,17 @@ class ZhipuAI:
                     prompt = """请从提供的文本中提取订单关键信息，并以 JSON 格式输出：序号、产品名称、产品硬件信息、产品软件信息、版本信息、厂商代码、芯片代码、网省信息。"""
 
             # 构建消息
+            # 注意：对于SDK模式，使用简单的字符串格式；对于多模态才使用数组格式
             messages = [
                 {
                     "role": "user",
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": f"以下是订单的{content_type}内容：\n\n{content}\n\n{prompt}"
-                        }
-                    ]
+                    "content": f"以下是订单的{content_type}内容：\n\n{content}\n\n{prompt}"
                 }
             ]
             
             # 调用智普AI API
             _print_log("调用智普AI API...")
-            raw_content = self._call_api(messages)
+            raw_content = self._call_api(messages, model=model)
 
             if raw_content:
                 # ========== 打印原始响应用于调试 ==========
@@ -438,23 +458,68 @@ class ZhipuAI:
 
         return json_str
     
-    def _call_api(self, messages: list) -> Optional[str]:
+    def _call_api(self, messages: list, model: Optional[str] = None) -> Optional[str]:
         """
-        调用智普AI API，返回原始文本内容
+        调用AI API，返回原始文本内容
+        支持两种模式：
+        1. SDK模式：使用智谱AI官方SDK (model格式: "sdk:model_name" 或纯模型名)
+        2. 通用API模式：使用OpenAI兼容API (model格式: "config:model_id")
 
         Args:
             messages: 消息列表
+            model: 使用的模型标识符 (可选，如未提供则使用默认模型)
 
         Returns:
             API响应文本或None
         """
         try:
-            _print_log(f"发送请求到智普AI API...")
-            _print_log(f"使用模型: {self.model}")
+            # 确定使用的模型
+            if model is None:
+                model = self.model
+
+            _print_log(f"准备调用AI API...")
+            _print_log(f"模型标识符: {model}")
+
+            # 判断使用哪种调用方式
+            if isinstance(model, str) and model.startswith("config:"):
+                # 使用通用OpenAI兼容API
+                return self._call_via_universal_api(messages, model)
+            else:
+                # 使用智谱AI SDK
+                return self._call_via_sdk(messages, model)
+
+        except Exception as e:
+            _print_log(f"调用AI API失败: {e}")
+            import traceback
+            traceback.print_exc()
+            return None
+
+    def _call_via_sdk(self, messages: list, model: str) -> Optional[str]:
+        """
+        使用智谱AI官方SDK调用API
+
+        Args:
+            messages: 消息列表
+            model: 模型名称（可能带"sdk:"前缀）
+
+        Returns:
+            API响应文本或None
+        """
+        try:
+            # 移除sdk:前缀（如果有）
+            if model.startswith("sdk:"):
+                model = model.split(":", 1)[1]
+
+            if not self.client:
+                _print_log("错误: 智谱AI SDK客户端未初始化，无法使用SDK模式")
+                _print_log("提示: 请安装zhipuai库: pip install zhipuai")
+                return None
+
+            _print_log(f"使用智谱AI SDK调用，模型: {model}")
 
             # 使用智普AI SDK调用API
             response = self.client.chat.completions.create(
-                model=self.model,
+                model=model,
                 messages=messages,
                 temperature=0.1,  # 进一步降低温度以获得更稳定的结果
                 max_tokens=4096   # 增加 max_tokens 以防结果被截断
@@ -472,7 +537,93 @@ class ZhipuAI:
                 return None
 
         except Exception as e:
-            _print_log(f"调用智普AI API失败: {e}")
+            _print_log(f"调用智谱AI SDK失败: {e}")
+            import traceback
+            traceback.print_exc()
+            return None
+
+    def _call_via_universal_api(self, messages: list, model_config: str) -> Optional[str]:
+        """
+        使用通用OpenAI兼容API调用
+
+        Args:
+            messages: 消息列表
+            model_config: 模型配置标识符（格式: "config:model_id"）
+
+        Returns:
+            API响应文本或None
+        """
+        try:
+            # 解析模型配置ID
+            if not model_config.startswith("config:"):
+                _print_log(f"错误: 无效的模型配置格式: {model_config}")
+                return None
+
+            model_id = model_config.split(":", 1)[1]
+
+            # 从模型配置管理器获取模型配置
+            if not self.model_config_manager:
+                _print_log("错误: 模型配置管理器未初始化")
+                return None
+
+            model_cfg = self.model_config_manager.get_model(model_id)
+            if not model_cfg:
+                _print_log(f"错误: 未找到模型配置ID: {model_id}")
+                return None
+
+            if not model_cfg.enabled:
+                _print_log(f"错误: 模型已禁用: {model_cfg.name}")
+                return None
+
+            _print_log(f"使用通用API调用: {model_cfg.name} ({model_cfg.provider})")
+            _print_log(f"API Base URL: {model_cfg.base_url}")
+            _print_log(f"Model: {model_cfg.model}")
+
+            # 创建通用AI客户端
+            from universal_ai_client import UniversalAIClient
+
+            client = UniversalAIClient(
+                api_key=model_cfg.api_key,
+                base_url=model_cfg.base_url,
+                model=model_cfg.model,
+                timeout=120
+            )
+
+            # 转换消息格式（将内部格式转换为OpenAI格式）
+            openai_messages = []
+            for msg in messages:
+                if isinstance(msg, dict):
+                    if "role" in msg:
+                        openai_messages.append(msg)
+                    elif "type" in msg and msg["type"] == "text":
+                        # 处理多模态消息
+                        openai_messages.append({
+                            "role": "user",
+                            "content": msg.get("text", "")
+                        })
+                    else:
+                        # 其他格式，转为user角色
+                        openai_messages.append({
+                            "role": "user",
+                            "content": str(msg)
+                        })
+
+            # 调用API
+            content = client.chat(
+                messages=openai_messages,
+                temperature=0.1,
+                max_tokens=4096
+            )
+
+            if content:
+                _print_log(f"通用API响应成功，内容长度: {len(content)} 字符")
+                return content
+            else:
+                _print_log("通用API返回空响应")
+                return None
+
+        except Exception as e:
+            _print_log(f"调用通用API失败: {e}")
             import traceback
             traceback.print_exc()
             return None

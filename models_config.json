@@ -1,0 +1,13 @@
+[
+  {
+    "id": "b9c23c70",
+    "name": "mimo-v2-flash",
+    "provider": "小米Mimo",
+    "api_key": "sk-cv8ta8jgdrlawpkcf36g87p9xrquksaevvy49p6ys0l6hrpy",
+    "base_url": "https://api.xiaomimimo.com/v1",
+    "model": "mimo-v2-flash",
+    "enabled": true,
+    "created_at": "2026-01-08 12:47:37",
+    "last_used": ""
+  }
+]
