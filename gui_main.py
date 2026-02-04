@@ -1299,32 +1299,51 @@ class MainWindow(QMainWindow):
         self.crawl_button.clicked.connect(self.on_crawl_button_clicked)
         button_layout.addWidget(self.crawl_button)
 
-        # 2. 核查按钮
+        # 2. 三步骤按钮
+        self.step1_button = QPushButton("① 提取订单")
+        self.step1_button.setMinimumHeight(40)
+        self.step1_button.setToolTip("步骤1: 从HTML中提取订单信息")
+        self.step1_button.clicked.connect(self.on_step1_button_clicked)
+        button_layout.addWidget(self.step1_button)
+
+        self.step2_button = QPushButton("② 提取配置")
+        self.step2_button.setMinimumHeight(40)
+        self.step2_button.setToolTip("步骤2: 从文本中提取配置信息")
+        self.step2_button.clicked.connect(self.on_step2_button_clicked)
+        button_layout.addWidget(self.step2_button)
+
+        self.step3_button = QPushButton("③ 核查比对")
+        self.step3_button.setMinimumHeight(40)
+        self.step3_button.setToolTip("步骤3: 对比订单和配置信息")
+        self.step3_button.clicked.connect(self.on_step3_button_clicked)
+        button_layout.addWidget(self.step3_button)
+
+        # 3. 完整核查按钮
         self.verify_button = QPushButton("🚀 开始核查")
         self.verify_button.setMinimumHeight(40)
         self.verify_button.clicked.connect(self.on_verify_button_clicked)
         button_layout.addWidget(self.verify_button)
 
-        # 3. 强制刷新勾选框 (单行平铺)
+        # 4. 强制刷新勾选框 (单行平铺)
         self.force_refresh_checkbox = QCheckBox("🔄 强制刷新")
         self.force_refresh_checkbox.setToolTip("开启后将忽略本地缓存，重新调用 AI API 执行所有步骤")
         self.force_refresh_checkbox.setMinimumHeight(40)
         button_layout.addWidget(self.force_refresh_checkbox)
-        
-        # 4. 查看缓存按钮 (单行平铺)
+
+        # 5. 查看缓存按钮 (单行平铺)
         self.view_cache_button = QPushButton("📦 查看缓存")
         self.view_cache_button.setMinimumHeight(40)
         self.view_cache_button.clicked.connect(self.show_cache_details)
         button_layout.addWidget(self.view_cache_button)
 
-        # 5. 停止按钮
+        # 6. 停止按钮
         self.stop_verify_button = QPushButton("⏹️ 停止核查")
         self.stop_verify_button.setMinimumHeight(40)
         self.stop_verify_button.setEnabled(False)
         self.stop_verify_button.clicked.connect(self.on_stop_verify_button_clicked)
         button_layout.addWidget(self.stop_verify_button)
 
-        # 6. 重置按钮
+        # 7. 重置按钮
         self.reset_button = QPushButton("🔄 重置数据")
         self.reset_button.setMinimumHeight(40)
         self.reset_button.clicked.connect(self.on_reset_button_clicked)

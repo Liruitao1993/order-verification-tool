@@ -102,6 +102,31 @@ with st.sidebar:
         help="启用后不会调用真实AI服务，而是使用预设的模拟数据进行测试"
     )
 
+    # 添加调试模式选项
+    debug_mode = st.checkbox(
+        "🔧 调试模式（单步骤执行）",
+        help="启用后可以单独执行步骤1、2、3，便于调试每个步骤的结果"
+    )
+
+    if debug_mode:
+        st.divider()
+        st.subheader("🎯 单步骤调试")
+        st.info("在调试模式下，可以单独执行每个步骤并查看中间结果")
+
+        # 清除缓存按钮
+        if st.button("🗑️ 清除AI缓存", help="清除所有步骤的AI结果缓存"):
+            try:
+                from result_cache import ResultCache
+                cache = ResultCache()
+                # 清除所有缓存
+                cache.conn.execute("DELETE FROM cache_entries")
+                cache.conn.commit()
+                st.success("✅ 缓存已清除")
+                logger.info("用户手动清除了AI缓存")
+            except Exception as e:
+                st.error(f"清除缓存失败: {e}")
+                logger.error(f"清除缓存失败: {e}")
+
     zhipu_api_key = st.text_input("智普AI API Key", value=default_zhipu_key, type="password")
     zhipu_model = st.text_input("智普AI模型", "glm-4.6v")
     
@@ -485,10 +510,16 @@ if st.button("🚀 开始核查", type="primary"):
 
                 if zhipu_ai:
                     try:
+                        # 从 config.ini 读取订单HTML提取提示词
+                        order_html_prompt = config.get('PROMPTS', 'order_html_prompt', fallback='')
+                        if not order_html_prompt:
+                            logger.warning("未找到 order_html_prompt，使用默认提示词")
+
                         # 使用新的 analyze_order_content 方法分析 HTML
                         ai_results = zhipu_ai.analyze_order_content(
                             order_html_content,
-                            content_type="html"
+                            content_type="html",
+                            prompt=order_html_prompt if order_html_prompt else None
                         )
                         ai_service_used = "智普AI (HTML 分析)"
                         logger.info(f"智普AI返回的订单信息结果: {ai_results}")
@@ -556,28 +587,15 @@ if st.button("🚀 开始核查", type="primary"):
                 config_output = None
                 try:
                     if zhipu_ai:
-                        # 使用专门针对配置信息的提示词
-                        config_prompt = """你是一个专业的生产配置分析师。请从提供的生产配置文本中提取以下关键信息：
-                        1. 序号：提取产品序号（通常是一个数字）
-                        2. 产品名称：提取完整的产品名称
-                        3. 产品硬件信息：提取硬件型号或编码（如 PLC390B-BM021D61）
-                        4. 产品软件信息：提取软件版本、程序版本或固件版本（如 程序总版本 C422）
-                        5. 版本信息：提取如 Vxxxx-xxxxxx 格式的版本号。
-                           特别注意：如果看到类似“信息条目[05]：...外部版本日期 25-07-29”和“信息条目[06]：...外部版本号 2507”的内容，
-                           请将“外部版本号”和“外部版本日期”组合作为版本信息（例如：2507 (25-07-29)）。
-                        6. 厂商代码：提取厂商标识或代码（如 LH, ZW, 力合微等）是外部厂商代码（如果有）
-                        7. 芯片代码：提取芯片相关的两位代码（如 90, 15 等）
-                        8. 网省信息：提取所属省份或网省信息（如 山东, 广东等）
+                        # 从 config.ini 读取配置提取提示词
+                        config_prompt = config.get('PROMPTS', 'config_prompt', fallback='')
+                        if not config_prompt:
+                            logger.warning("未找到 config_prompt，使用默认提示词")
 
-                        输出格式：
-                        请直接输出一个合法的 JSON 字典，包含上述 8 个字段作为 Key。如果某个字段未找到，请将其值设为空字符串。
-                        不要输出任何解释性文字，只输出 JSON。
-                        """
-                        
                         config_output = zhipu_ai.analyze_order_content(
-                            st.session_state.config_text, 
+                            st.session_state.config_text,
                             content_type="text",
-                            prompt=config_prompt
+                            prompt=config_prompt if config_prompt else None
                         )
                         logger.info(f"智普AI返回的配置信息结果: {config_output}")
                 except Exception as e:
@@ -631,71 +649,13 @@ if st.button("🚀 开始核查", type="primary"):
             with st.spinner("正在进行信息核查..."):
                 if st.session_state.order_info and st.session_state.config_info:
                     logger.info(f"开始信息核查，订单信息: {st.session_state.order_info}, 配置信息: {st.session_state.config_info}")
-                    verification_prompt = """
-                    请根据我提供的订单关键信息和生产配置关键信息，进行详细的一一匹配核对，并输出每个项目的对比结果。
-                    
-                    核对要求：
-                    1. 对比订单信息和生产配置信息中的每个字段
-                    2. 明确指出每个字段是否匹配
-                    3. 如果不匹配，说明具体差异
-                    4. 最后给出总体匹配结论
-                    5. 如果存在不匹配项，请列明具体字段和差异
-                    6. 如果订单内容中包含多个产品，请核对对应产品的信息
-                    核对原则：
-                    严格按照核对规则及要求进行核对，规则如下：
-                    1. 匹配产品硬件信息，核对()内的型号信息，如订单当中产品硬件信息: （PLC390B-BM021D-61），与生产配置中的硬件信息进行匹配，确保型号一致，相似度大于90%
-                    2. 匹配产品软件信息，核对订单中的软件信息，中的固件版本号，如产品软件信息: _C422_中间的内容，与生产配置中的固件版本号进行匹配，确保版本一致，相似度大于90%
-                    3. 匹配版本信息，核对订单中的版本信息，如版本信息: V4303-251113，与生产配置中的版本信息进行匹配，确保版本一致，相似度大于90%
-                    4. 匹配厂商代码，核对订单中的厂商代码，如厂商代码: LH（力合微）, 核心代码与生产配置中的厂商代码进行匹配，确保厂商一致，相似度大于90%
-                    5. 匹配芯片代码，核对订单中的芯片代码，如芯片代码: 90, 核心代码与生产配置中的芯片代码进行匹配，确保芯片一致，相似度大于90%
-                    6. 匹配网省信息，核对订单中的网省信息，如网省信息: 山东, 省份字段与生产配置中的网省信息进行匹配，确保网省一致，相似度大于90%
-                    
-                    输出格式要求：
-                    请严格按照以下JSON格式输出：
-                    {
-                        "序号": "1",
-                        "产品名称": "xxx",
-                        "产品硬件信息": {
-                            "订单值": "xxx",
-                            "配置值": "xxx",
-                            "是否匹配": "是/否",
-                            "差异说明": "如果存在差异，请说明"
-                        },
-                        "产品软件信息": {
-                            "订单值": "xxx",
-                            "配置值": "xxx",
-                            "是否匹配": "是/否",
-                            "差异说明": "如果存在差异，请说明"
-                        },
-                        "版本信息": {
-                            "订单值": "xxx",
-                            "配置值": "xxx",
-                            "是否匹配": "是/否",
-                            "差异说明": "如果存在差异，请说明"
-                        },
-                        "厂商代码": {
-                            "订单值": "xxx",
-                            "配置值": "xxx",
-                            "是否匹配": "是/否",
-                            "差异说明": "如果存在差异，请说明"
-                        },
-                        "芯片代码": {
-                            "订单值": "xxx",
-                            "配置值": "xxx",
-                            "是否匹配": "是/否",
-                            "差异说明": "如果存在差异，请说明"
-                        },
-                        "网省信息": {
-                            "订单值": "xxx",
-                            "配置值": "xxx",
-                            "是否匹配": "是/否",
-                            "差异说明": "如果存在差异，请说明"
-                        },
-                        "总体结论": "匹配成功/存在不匹配项",
-                        "不匹配项": ["列出所有不匹配的字段"]
-                    }
-                    """
-                    
+
+                    # 从 config.ini 读取核查提示词
+                    verification_prompt = config.get('PROMPTS', 'verification_prompt', fallback='')
+                    if not verification_prompt:
+                        logger.warning("未找到 verification_prompt，使用默认提示词")
+                        verification_prompt = """请根据订单关键信息和生产配置关键信息，进行详细的一一匹配核对，并输出每个项目的对比结果。"""
+
                     verification_input = f"订单关键信息：{st.session_state.order_info} 生产配置关键信息：{st.session_state.config_info}"
                     logger.info(f"核查输入: {verification_input}")
                     
