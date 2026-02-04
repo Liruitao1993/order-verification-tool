@@ -2241,6 +2241,272 @@ class MainWindow(QMainWindow):
             self.append_log("所有数据已重置")
             QMessageBox.information(self, "完成", "✅ 所有数据已重置")
 
+    def on_step1_button_clicked(self):
+        """步骤1按钮点击 - 仅执行订单信息提取"""
+        import time
+
+        # 检查必要条件
+        if not self.order_html_content:
+            QMessageBox.warning(self, "警告", "请先抓取订单或加载订单HTML文件！")
+            return
+
+        if not self.zhipu_ai:
+            QMessageBox.critical(self, "错误", "智普AI未初始化，请检查配置文件中的 API Key！")
+            return
+
+        # 重置流程图状态
+        self.step_flow_widget.reset()
+
+        # 记录开始时间
+        self.verify_start_time = time.time()
+        if self.total_start_time is None:
+            self.total_start_time = time.time()
+
+        # 禁用按钮
+        self.step1_button.setEnabled(False)
+        self.step2_button.setEnabled(False)
+        self.step3_button.setEnabled(False)
+        self.verify_button.setEnabled(False)
+        self.crawl_button.setEnabled(False)
+        self.stop_verify_button.setEnabled(True)
+        self.reset_button.setEnabled(False)
+
+        self.progress_bar.setVisible(True)
+        self.progress_bar.setValue(10)
+        self.status_label.setText("正在执行步骤1: 提取订单信息...")
+
+        # 创建单步骤线程 - 仅执行步骤1
+        from single_step_thread import SingleStep1Thread
+
+        self.single_step_thread = SingleStep1Thread(
+            self.zhipu_ai,
+            self.order_html_content,
+            self.config_manager.get_order_html_prompt(),
+            self.config_manager.config,
+            force_refresh=self.force_refresh_checkbox.isChecked()
+        )
+
+        # 连接信号
+        self.single_step_thread.log_signal.connect(self.append_log)
+        self.single_step_thread.progress_signal.connect(self.on_verification_progress)
+        self.single_step_thread.finished_signal.connect(self.on_step1_finished)
+        self.single_step_thread.step_status_signal.connect(self.on_step_status_changed)
+
+        # 启动线程
+        self.single_step_thread.start()
+
+    def on_step2_button_clicked(self):
+        """步骤2按钮点击 - 仅执行配置信息提取"""
+        import time
+
+        # 检查必要条件
+        if not self.config_text.toPlainText().strip():
+            QMessageBox.warning(self, "警告", "请先输入生产配置信息！")
+            return
+
+        if not self.zhipu_ai:
+            QMessageBox.critical(self, "错误", "智普AI未初始化，请检查配置文件中的 API Key！")
+            return
+
+        # 重置流程图状态
+        self.step_flow_widget.reset()
+
+        # 记录开始时间
+        self.verify_start_time = time.time()
+        if self.total_start_time is None:
+            self.total_start_time = time.time()
+
+        # 禁用按钮
+        self.step1_button.setEnabled(False)
+        self.step2_button.setEnabled(False)
+        self.step3_button.setEnabled(False)
+        self.verify_button.setEnabled(False)
+        self.crawl_button.setEnabled(False)
+        self.stop_verify_button.setEnabled(True)
+        self.reset_button.setEnabled(False)
+
+        self.progress_bar.setVisible(True)
+        self.progress_bar.setValue(10)
+        self.status_label.setText("正在执行步骤2: 提取配置信息...")
+
+        # 创建单步骤线程 - 仅执行步骤2
+        from single_step_thread import SingleStep2Thread
+
+        self.single_step_thread = SingleStep2Thread(
+            self.zhipu_ai,
+            self.config_text.toPlainText(),
+            self.config_manager.get_config_prompt(),
+            self.config_manager.config,
+            force_refresh=self.force_refresh_checkbox.isChecked()
+        )
+
+        # 连接信号
+        self.single_step_thread.log_signal.connect(self.append_log)
+        self.single_step_thread.progress_signal.connect(self.on_verification_progress)
+        self.single_step_thread.finished_signal.connect(self.on_step2_finished)
+        self.single_step_thread.step_status_signal.connect(self.on_step_status_changed)
+
+        # 启动线程
+        self.single_step_thread.start()
+
+    def on_step3_button_clicked(self):
+        """步骤3按钮点击 - 仅执行核查比对"""
+        import time
+
+        # 检查必要条件
+        if not self.order_info or not self.config_info:
+            QMessageBox.warning(self, "警告", "请先执行步骤1和步骤2获取订单和配置信息！")
+            return
+
+        if not self.zhipu_ai:
+            QMessageBox.critical(self, "错误", "智普AI未初始化，请检查配置文件中的 API Key！")
+            return
+
+        # 重置流程图状态
+        self.step_flow_widget.reset()
+
+        # 记录开始时间
+        self.verify_start_time = time.time()
+        if self.total_start_time is None:
+            self.total_start_time = time.time()
+
+        # 禁用按钮
+        self.step1_button.setEnabled(False)
+        self.step2_button.setEnabled(False)
+        self.step3_button.setEnabled(False)
+        self.verify_button.setEnabled(False)
+        self.crawl_button.setEnabled(False)
+        self.stop_verify_button.setEnabled(True)
+        self.reset_button.setEnabled(False)
+
+        self.progress_bar.setVisible(True)
+        self.progress_bar.setValue(10)
+        self.status_label.setText("正在执行步骤3: 核查比对...")
+
+        # 创建单步骤线程 - 仅执行步骤3
+        from single_step_thread import SingleStep3Thread
+
+        # 获取用户输入的产品序号和名称
+        user_serial = self.product_serial.text().strip()
+        user_name = self.product_name.text().strip()
+
+        self.single_step_thread = SingleStep3Thread(
+            self.zhipu_ai,
+            self.order_info,
+            self.config_info,
+            self.config_manager.get_verification_prompt(),
+            self.config_manager.config,
+            user_serial,
+            user_name,
+            force_refresh=self.force_refresh_checkbox.isChecked()
+        )
+
+        # 连接信号
+        self.single_step_thread.log_signal.connect(self.append_log)
+        self.single_step_thread.progress_signal.connect(self.on_verification_progress)
+        self.single_step_thread.finished_signal.connect(self.on_step3_finished)
+        self.single_step_thread.step_status_signal.connect(self.on_step_status_changed)
+
+        # 启动线程
+        self.single_step_thread.start()
+
+    def on_step1_finished(self, success: bool, message: str, result: dict):
+        """步骤1完成回调"""
+        try:
+            import time
+            # 恢复按钮状态
+            self.step1_button.setEnabled(True)
+            self.step2_button.setEnabled(True)
+            self.step3_button.setEnabled(True)
+            self.verify_button.setEnabled(True)
+            self.crawl_button.setEnabled(True)
+            self.stop_verify_button.setEnabled(False)
+            self.reset_button.setEnabled(True)
+            self.progress_bar.setVisible(False)
+
+            if success and result:
+                self.order_info = result
+                # 显示提取的订单信息
+                formatted = self.format_dict_to_string(result)
+                self.order_info_text.setPlainText(formatted)
+                self.append_log(f"✅ 步骤1完成，提取到 {len(result)} 个字段")
+                QMessageBox.information(self, "成功", "步骤1完成: 订单信息提取成功！")
+            else:
+                self.append_log(f"❌ 步骤1失败: {message}")
+                QMessageBox.critical(self, "失败", f"步骤1失败: {message}")
+
+            self.status_label.setText(message)
+        except Exception as e:
+            self.append_log(f"❌ 处理步骤1结果时发生错误: {e}")
+            import traceback
+            traceback.print_exc()
+
+    def on_step2_finished(self, success: bool, message: str, result: dict):
+        """步骤2完成回调"""
+        try:
+            import time
+            # 恢复按钮状态
+            self.step1_button.setEnabled(True)
+            self.step2_button.setEnabled(True)
+            self.step3_button.setEnabled(True)
+            self.verify_button.setEnabled(True)
+            self.crawl_button.setEnabled(True)
+            self.stop_verify_button.setEnabled(False)
+            self.reset_button.setEnabled(True)
+            self.progress_bar.setVisible(False)
+
+            if success and result:
+                self.config_info = result
+                # 显示提取的配置信息
+                formatted = self.format_dict_to_string(result)
+                self.config_info_text.setPlainText(formatted)
+                self.append_log(f"✅ 步骤2完成，提取到 {len(result)} 个字段")
+                QMessageBox.information(self, "成功", "步骤2完成: 配置信息提取成功！")
+            else:
+                self.append_log(f"❌ 步骤2失败: {message}")
+                QMessageBox.critical(self, "失败", f"步骤2失败: {message}")
+
+            self.status_label.setText(message)
+        except Exception as e:
+            self.append_log(f"❌ 处理步骤2结果时发生错误: {e}")
+            import traceback
+            traceback.print_exc()
+
+    def on_step3_finished(self, success: bool, message: str, result: dict):
+        """步骤3完成回调"""
+        try:
+            import time
+            # 恢复按钮状态
+            self.step1_button.setEnabled(True)
+            self.step2_button.setEnabled(True)
+            self.step3_button.setEnabled(True)
+            self.verify_button.setEnabled(True)
+            self.crawl_button.setEnabled(True)
+            self.stop_verify_button.setEnabled(False)
+            self.reset_button.setEnabled(True)
+            self.progress_bar.setVisible(False)
+
+            if success and result:
+                self.verification_result = result
+                # 显示核查结果
+                formatted = self.format_dict_to_string(result)
+                self.verification_result_text.setPlainText(formatted)
+                self.append_log(f"✅ 步骤3完成: 核查比对成功")
+
+                # 更新总体结论显示
+                self.update_overall_conclusion(result)
+
+                QMessageBox.information(self, "成功", "步骤3完成: 核查比对成功！")
+            else:
+                self.append_log(f"❌ 步骤3失败: {message}")
+                QMessageBox.critical(self, "失败", f"步骤3失败: {message}")
+
+            self.status_label.setText(message)
+        except Exception as e:
+            self.append_log(f"❌ 处理步骤3结果时发生错误: {e}")
+            import traceback
+            traceback.print_exc()
+
 
 def main():
     """主函数"""
