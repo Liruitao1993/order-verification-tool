@@ -23,10 +23,14 @@ def set_log_callback(callback):
     _log_callback = callback
 
 def _print_log(message):
-    """打印日志到控制台（不使用回调，避免线程安全问题）"""
-    print(message)
-    # 注意：不在工作线程中调用 _log_callback，避免跨线程 GUI 操作导致崩溃
-    # GUI 日志通过 VerificationWorkerThread 的 log_signal 信号传递
+    """打印日志到控制台和GUI（通过回调函数）"""
+    print(message)  # 保留控制台输出用于调试
+    # 如果设置了回调函数，则同时发送到GUI
+    if _log_callback:
+        try:
+            _log_callback(message)
+        except Exception as e:
+            print(f"日志回调失败: {e}")
 
 def _save_error_json(json_str: str, raw_content: str, error_msg: str):
     """保存错误的 JSON 到日志文件"""

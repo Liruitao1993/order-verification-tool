@@ -50,6 +50,17 @@ class VerificationWorkerThread(QThread):
         except:
             self.max_retries = 3
 
+        # 设置 zhipu_ai 的日志回调，将日志重定向到GUI
+        from zhipu_ai import set_log_callback
+        set_log_callback(self._emit_log)
+
+    def _emit_log(self, message: str):
+        """将日志消息发送到GUI（线程安全）"""
+        try:
+            self.log_signal.emit(message)
+        except Exception as e:
+            print(f"发送日志信号失败: {e}")
+
     def _get_model_display_name(self, model_id: str) -> str:
         """
         获取模型的友好显示名称
@@ -143,9 +154,21 @@ class VerificationWorkerThread(QThread):
         model_display = self._get_model_display_name(model)
         params = {"prompt": prompt, "model": model, "user_serial": self.user_serial, "user_name": self.user_name}
 
+        # 构建包含用户输入的HTML内容
+        html_input = self.order_html_content
+        if self.user_serial or self.user_name:
+            user_info_prefix = "\n\n【用户指定的产品信息】\n"
+            if self.user_serial:
+                user_info_prefix += f"产品序号: {self.user_serial}\n"
+            if self.user_name:
+                user_info_prefix += f"产品名称: {self.user_name}\n"
+            user_info_prefix += "\n请根据上述用户指定的产品信息，从下面的HTML中提取对应产品的订单数据：\n\n"
+            html_input = user_info_prefix + self.order_html_content
+            self.log_signal.emit(f"📋 步骤1: 用户指定产品 - 序号: {self.user_serial or '未指定'}, 名称: {self.user_name or '未指定'}")
+
         # 1. 检查缓存
         if not self.force_refresh:
-            cached = self.cache.get(1, self.order_html_content, params)
+            cached = self.cache.get(1, html_input, params)
             if cached:
                 self.log_signal.emit("⚡ 步骤1命中缓存")
                 self.step_status_signal.emit(1, "success", True, model_display)
@@ -153,7 +176,7 @@ class VerificationWorkerThread(QThread):
 
         # 2. 调用API (带重试)
         self.step_status_signal.emit(1, "running", False, model_display)
-        result = self._call_ai_with_retry(self.order_html_content, "html", prompt, model)
+        result = self._call_ai_with_retry(html_input, "html", prompt, model)
 
         if result:
             # 处理多产品匹配
@@ -165,7 +188,7 @@ class VerificationWorkerThread(QThread):
             if self.user_name: result['产品名称'] = self.user_name
 
             # 保存缓存
-            self.cache.set(1, self.order_html_content, params, result, model)
+            self.cache.set(1, html_input, params, result, model)
             self.step_status_signal.emit(1, "success", False, model_display)
             return result
 
@@ -179,9 +202,21 @@ class VerificationWorkerThread(QThread):
         model_display = self._get_model_display_name(model)
         params = {"prompt": prompt, "model": model, "user_serial": self.user_serial, "user_name": self.user_name}
 
+        # 构建包含用户输入的配置文本
+        config_input = self.config_text
+        if self.user_serial or self.user_name:
+            user_info_prefix = "\n\n【用户指定的产品信息】\n"
+            if self.user_serial:
+                user_info_prefix += f"产品序号: {self.user_serial}\n"
+            if self.user_name:
+                user_info_prefix += f"产品名称: {self.user_name}\n"
+            user_info_prefix += "\n请根据上述用户指定的产品信息，从下面的配置文本中提取对应产品的配置数据：\n\n"
+            config_input = user_info_prefix + self.config_text
+            self.log_signal.emit(f"📋 步骤2: 用户指定产品 - 序号: {self.user_serial or '未指定'}, 名称: {self.user_name or '未指定'}")
+
         # 1. 检查缓存
         if not self.force_refresh:
-            cached = self.cache.get(2, self.config_text, params)
+            cached = self.cache.get(2, config_input, params)
             if cached:
                 self.log_signal.emit("⚡ 步骤2命中缓存")
                 self.step_status_signal.emit(2, "success", True, model_display)
@@ -189,7 +224,7 @@ class VerificationWorkerThread(QThread):
 
         # 2. 调用API (带重试)
         self.step_status_signal.emit(2, "running", False, model_display)
-        result = self._call_ai_with_retry(self.config_text, "text", prompt, model)
+        result = self._call_ai_with_retry(config_input, "text", prompt, model)
 
         if result:
             if isinstance(result, list):
@@ -198,7 +233,7 @@ class VerificationWorkerThread(QThread):
             if self.user_serial: result['序号'] = self.user_serial
             if self.user_name: result['产品名称'] = self.user_name
 
-            self.cache.set(2, self.config_text, params, result, model)
+            self.cache.set(2, config_input, params, result, model)
             self.step_status_signal.emit(2, "success", False, model_display)
             return result
 

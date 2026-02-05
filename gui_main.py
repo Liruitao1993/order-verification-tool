@@ -1438,14 +1438,18 @@ class MainWindow(QMainWindow):
         """初始化智普AI"""
         try:
             from zhipu_ai import ZhipuAI, set_log_callback
-            # 设置日志回调，将 AI 的打印输出重定向到 GUI 日志
-            set_log_callback(self.append_log)
-
+            
             api_key = self.config_manager.get_zhipu_api_key()
             model = self.config_manager.get_zhipu_model()
             # 传递 config 对象，以便 ZhipuAI 可以读取不同步骤的模型配置
             self.zhipu_ai = ZhipuAI(api_key, model, config=self.config_manager.config)
-            self.append_log(f"智普AI初始化成功 (模型: {model})")
+            
+            # 设置日志回调，将 AI 的打印输出重定向到 GUI 日志
+            # 注意：这里不直接设置，而是在线程中设置，避免跨线程问题
+            self.append_log(f"✅ 智普AI初始化成功 (默认模型: {model})")
+            self.append_log(f"📋 步骤1模型: {self.config_manager.config.get('AI_MODELS', 'step1_model', fallback='未配置')}")
+            self.append_log(f"📋 步骤2模型: {self.config_manager.config.get('AI_MODELS', 'step2_model', fallback='未配置')}")
+            self.append_log(f"📋 步骤3模型: {self.config_manager.config.get('AI_MODELS', 'step3_model', fallback='未配置')}")
         except Exception as e:
             error_msg = f"智普AI初始化失败: {str(e)}"
             self.append_log(error_msg)
@@ -2275,6 +2279,10 @@ class MainWindow(QMainWindow):
         self.progress_bar.setValue(10)
         self.status_label.setText("正在执行步骤1: 提取订单信息...")
 
+        # 获取用户输入的产品序号和名称
+        user_serial = self.product_serial.text().strip()
+        user_name = self.product_name.text().strip()
+
         # 创建单步骤线程 - 仅执行步骤1
         from single_step_thread import SingleStep1Thread
 
@@ -2283,6 +2291,8 @@ class MainWindow(QMainWindow):
             self.order_html_content,
             self.config_manager.get_order_html_prompt(),
             self.config_manager.config,
+            user_serial,
+            user_name,
             force_refresh=self.force_refresh_checkbox.isChecked()
         )
 
@@ -2329,6 +2339,10 @@ class MainWindow(QMainWindow):
         self.progress_bar.setValue(10)
         self.status_label.setText("正在执行步骤2: 提取配置信息...")
 
+        # 获取用户输入的产品序号和名称
+        user_serial = self.product_serial.text().strip()
+        user_name = self.product_name.text().strip()
+
         # 创建单步骤线程 - 仅执行步骤2
         from single_step_thread import SingleStep2Thread
 
@@ -2337,6 +2351,8 @@ class MainWindow(QMainWindow):
             self.config_text.toPlainText(),
             self.config_manager.get_config_prompt(),
             self.config_manager.config,
+            user_serial,
+            user_name,
             force_refresh=self.force_refresh_checkbox.isChecked()
         )
 
