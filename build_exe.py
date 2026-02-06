@@ -13,11 +13,25 @@ import shutil
 
 def clean_build_dirs():
     """清理构建目录"""
-    dirs_to_clean = ['build', 'dist', '__pycache__']
+    dirs_to_clean = ['build', '__pycache__']
     for dir_name in dirs_to_clean:
         if os.path.exists(dir_name):
             print(f"清理目录: {dir_name}")
-            shutil.rmtree(dir_name)
+            try:
+                shutil.rmtree(dir_name)
+            except Exception as e:
+                print(f"  警告: 清理 {dir_name} 失败: {e}")
+    
+    # 对于 dist 目录，只删除 EXE 文件，保留其他文件
+    if os.path.exists('dist'):
+        print("清理 dist 目录中的旧 EXE 文件...")
+        try:
+            exe_path = os.path.join('dist', '订单审核工具.exe')
+            if os.path.exists(exe_path):
+                os.remove(exe_path)
+                print(f"  已删除: {exe_path}")
+        except Exception as e:
+            print(f"  警告: 删除旧 EXE 失败: {e}")
 
 def build_exe():
     """使用 PyInstaller 构建 EXE"""
@@ -30,9 +44,22 @@ def build_exe():
         '--windowed',  # 无控制台窗口
         '--icon=assets/icon.ico' if os.path.exists('assets/icon.ico') else '',  # 图标（如果存在）
         '--add-data=config.ini;.',  # 包含配置文件
+        '--add-data=models_config.json;.' if os.path.exists('models_config.json') else '',  # 包含模型配置文件
         '--hidden-import=PySide6.QtWebEngineWidgets',  # 显式导入 WebEngine
+        '--hidden-import=PySide6.QtWebEngineCore',
         '--hidden-import=zhipuai',
         '--hidden-import=playwright',
+        '--hidden-import=verification_thread',  # 核查线程模块
+        '--hidden-import=single_step_thread',  # 单步骤线程模块
+        '--hidden-import=model_config_manager',  # 模型配置管理器
+        '--hidden-import=model_config_dialog',  # 模型配置对话框
+        '--hidden-import=universal_ai_client',  # 通用AI客户端
+        '--hidden-import=result_cache',  # 结果缓存模块
+        '--hidden-import=zhipu_ai',  # 智谱AI模块
+        '--hidden-import=requests',
+        '--hidden-import=sqlite3',
+        '--hidden-import=json',
+        '--hidden-import=configparser',
         '--collect-all=playwright',  # 收集 Playwright 的所有依赖
         '--collect-all=zhipuai',  # 收集 ZhipuAI 的所有依赖
         '--noupx',  # 不使用 UPX 压缩（避免某些杀毒软件误报）
@@ -84,6 +111,7 @@ def copy_additional_files():
     """复制额外的必要文件到 dist 目录"""
     files_to_copy = [
         'config.ini',
+        'models_config.json',
         'README_GUI.md',
     ]
 
@@ -103,6 +131,14 @@ def copy_additional_files():
             shutil.rmtree(dest_assets)
         shutil.copytree('assets', dest_assets)
         print(f"  ✓ 已复制: assets/")
+    
+    # 创建必要的空目录
+    dirs_to_create = ['json_error_logs', 'html_cache']
+    for dir_name in dirs_to_create:
+        dest_dir = os.path.join('dist', dir_name)
+        if not os.path.exists(dest_dir):
+            os.makedirs(dest_dir)
+            print(f"  ✓ 已创建目录: {dir_name}/")
 
 def main():
     """主函数"""
