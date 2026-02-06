@@ -1176,8 +1176,19 @@ class VerificationResultDialog(QDialog):
         """填充表格数据 - 根据实际核查结果格式"""
         rows = []
         
-        # 遍历结果字典，提取比对项
-        for key, value in self.result.items():
+        # 定义检查项显示顺序（与配置信息字段顺序一致）
+        # 注意：根据实际核查结果JSON格式，键名为"9.备注"而非"9.是否南网订单"
+        VERIFICATION_ITEM_ORDER = [
+            "1.序号", "2.产品名称", "3.产品硬件信息", "4.产品软件信息",
+            "5.版本信息", "6.厂商代码", "7.芯片代码", "8.网省信息",
+            "9.备注"
+        ]
+        
+        # 按照定义的顺序遍历结果字典
+        for key in VERIFICATION_ITEM_ORDER:
+            if key not in self.result:
+                continue
+            value = self.result[key]
             # 跳过序号、总体结论、不匹配项、产品名称这些元数据（序号和产品名称必须匹配，无需展示）
             if key in ["序号", "总体结论", "不匹配项", "产品名称"]:
                 continue

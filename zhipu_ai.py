@@ -24,7 +24,19 @@ def set_log_callback(callback):
 
 def _print_log(message):
     """打印日志到控制台和GUI（通过回调函数）"""
-    print(message)  # 保留控制台输出用于调试
+    # 保留控制台输出用于调试，使用UTF-8编码避免GBK编码错误
+    try:
+        # 尝试直接打印
+        print(message)
+    except UnicodeEncodeError:
+        # 如果遇到编码错误，使用UTF-8编码并忽略错误
+        try:
+            print(message.encode('utf-8', errors='ignore').decode('utf-8'))
+        except Exception:
+            # 兜底方案：移除所有非ASCII字符
+            safe_message = ''.join(c if ord(c) < 128 else '?' for c in str(message))
+            print(safe_message)
+    
     # 如果设置了回调函数，则同时发送到GUI
     if _log_callback:
         try:
@@ -328,8 +340,11 @@ class ZhipuAI:
 
         except Exception as e:
             _print_log(f"分析订单内容失败: {e}")
+            _print_log(f"错误类型: {type(e).__name__}")
             import traceback
+            _print_log("开始打印堆栈跟踪...")
             traceback.print_exc()
+            _print_log("堆栈跟踪打印完成")
             return None
 
     def _repair_truncated_json(self, json_str: str) -> str:
