@@ -13,14 +13,16 @@ import configparser
 import requests
 import json
 from typing import Optional, Dict, Any
+from collections import OrderedDict
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QGroupBox, QLabel, QLineEdit, QTextEdit, QPushButton, QProgressBar,
     QTabWidget, QSplitter, QCheckBox, QMessageBox, QFileDialog,
-    QGridLayout, QFrame, QDialog, QMenuBar, QComboBox
+    QGridLayout, QFrame, QDialog, QMenuBar, QComboBox, QToolBar,
+    QTableWidget, QTableWidgetItem, QHeaderView
 )
 from PySide6.QtCore import Qt, QThread, Signal, QTimer, QTime, QSize, QUrl
-from PySide6.QtGui import QFont, QIcon, QPalette, QColor
+from PySide6.QtGui import QFont, QIcon, QPalette, QColor, QAction, QBrush
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWebEngineCore import QWebEngineSettings
 from verification_thread import VerificationWorkerThread
@@ -38,6 +40,177 @@ logging.basicConfig(
     ]
 )
 logger = logging.getLogger("GUI_Main")
+
+
+class ThemeManager:
+    """主题管理器"""
+    
+    LIGHT_THEME = "light"
+    DARK_THEME = "dark"
+    
+    @staticmethod
+    def apply_light_theme(app: QApplication):
+        """应用浅色主题"""
+        app.setStyle("Fusion")
+        palette = QPalette()
+        
+        # 浅色主题配色
+        palette.setColor(QPalette.Window, QColor(240, 240, 240))
+        palette.setColor(QPalette.WindowText, QColor(0, 0, 0))
+        palette.setColor(QPalette.Base, QColor(255, 255, 255))
+        palette.setColor(QPalette.AlternateBase, QColor(245, 245, 245))
+        palette.setColor(QPalette.ToolTipBase, QColor(255, 255, 220))
+        palette.setColor(QPalette.ToolTipText, QColor(0, 0, 0))
+        palette.setColor(QPalette.Text, QColor(0, 0, 0))
+        palette.setColor(QPalette.Button, QColor(240, 240, 240))
+        palette.setColor(QPalette.ButtonText, QColor(0, 0, 0))
+        palette.setColor(QPalette.BrightText, QColor(255, 0, 0))
+        palette.setColor(QPalette.Link, QColor(0, 122, 204))
+        palette.setColor(QPalette.Highlight, QColor(0, 120, 215))
+        palette.setColor(QPalette.HighlightedText, QColor(255, 255, 255))
+        
+        app.setPalette(palette)
+        
+        # 设置样式表
+        app.setStyleSheet("""
+            QGroupBox {
+                border: 1px solid #cccccc;
+                border-radius: 5px;
+                margin-top: 10px;
+                padding-top: 10px;
+                font-weight: bold;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                left: 10px;
+                padding: 0 5px;
+            }
+            QPushButton {
+                background-color: #e0e0e0;
+                border: 1px solid #b0b0b0;
+                border-radius: 4px;
+                padding: 5px 15px;
+            }
+            QPushButton:hover {
+                background-color: #d0d0d0;
+            }
+            QPushButton:pressed {
+                background-color: #c0c0c0;
+            }
+            QPushButton:disabled {
+                background-color: #f0f0f0;
+                color: #a0a0a0;
+            }
+            QTextEdit, QLineEdit {
+                background-color: #ffffff;
+                border: 1px solid #cccccc;
+                border-radius: 3px;
+                padding: 3px;
+            }
+            QTabWidget::pane {
+                border: 1px solid #cccccc;
+                border-radius: 3px;
+            }
+            QTabBar::tab {
+                background-color: #e0e0e0;
+                border: 1px solid #b0b0b0;
+                border-bottom: none;
+                border-top-left-radius: 4px;
+                border-top-right-radius: 4px;
+                padding: 5px 10px;
+                margin-right: 2px;
+            }
+            QTabBar::tab:selected {
+                background-color: #ffffff;
+            }
+            QTabBar::tab:hover {
+                background-color: #d0d0d0;
+            }
+        """)
+    
+    @staticmethod
+    def apply_dark_theme(app: QApplication):
+        """应用深色主题"""
+        app.setStyle("Fusion")
+        palette = QPalette()
+        
+        # 深色主题配色
+        palette.setColor(QPalette.Window, QColor(53, 53, 53))
+        palette.setColor(QPalette.WindowText, Qt.white)
+        palette.setColor(QPalette.Base, QColor(25, 25, 25))
+        palette.setColor(QPalette.AlternateBase, QColor(53, 53, 53))
+        palette.setColor(QPalette.ToolTipBase, QColor(53, 53, 53))
+        palette.setColor(QPalette.ToolTipText, Qt.white)
+        palette.setColor(QPalette.Text, Qt.white)
+        palette.setColor(QPalette.Button, QColor(53, 53, 53))
+        palette.setColor(QPalette.ButtonText, Qt.white)
+        palette.setColor(QPalette.BrightText, Qt.red)
+        palette.setColor(QPalette.Link, QColor(42, 130, 218))
+        palette.setColor(QPalette.Highlight, QColor(42, 130, 218))
+        palette.setColor(QPalette.HighlightedText, Qt.black)
+        
+        app.setPalette(palette)
+        
+        # 设置样式表
+        app.setStyleSheet("""
+            QGroupBox {
+                border: 1px solid #555555;
+                border-radius: 5px;
+                margin-top: 10px;
+                padding-top: 10px;
+                font-weight: bold;
+                color: #ffffff;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                left: 10px;
+                padding: 0 5px;
+            }
+            QPushButton {
+                background-color: #505050;
+                border: 1px solid #707070;
+                border-radius: 4px;
+                padding: 5px 15px;
+                color: #ffffff;
+            }
+            QPushButton:hover {
+                background-color: #606060;
+            }
+            QPushButton:pressed {
+                background-color: #404040;
+            }
+            QPushButton:disabled {
+                background-color: #3a3a3a;
+                color: #808080;
+            }
+            QTextEdit, QLineEdit {
+                background-color: #2a2a2a;
+                border: 1px solid #555555;
+                border-radius: 3px;
+                padding: 3px;
+                color: #ffffff;
+            }
+            QTabWidget::pane {
+                border: 1px solid #555555;
+                border-radius: 3px;
+            }
+            QTabBar::tab {
+                background-color: #404040;
+                border: 1px solid #555555;
+                border-bottom: none;
+                border-top-left-radius: 4px;
+                border-top-right-radius: 4px;
+                padding: 5px 10px;
+                margin-right: 2px;
+                color: #ffffff;
+            }
+            QTabBar::tab:selected {
+                background-color: #2a2a2a;
+            }
+            QTabBar::tab:hover {
+                background-color: #505050;
+            }
+        """)
 
 
 class ConfigManager:
@@ -147,6 +320,27 @@ class ConfigManager:
     def reload_config(self):
         """重新加载配置文件"""
         self.load_config()
+    
+    def get_theme(self) -> str:
+        """获取主题设置"""
+        return self.config.get('SETTINGS', 'theme', fallback='dark')
+    
+    def save_theme(self, theme: str) -> bool:
+        """保存主题设置"""
+        try:
+            if 'SETTINGS' not in self.config:
+                self.config.add_section('SETTINGS')
+            
+            self.config.set('SETTINGS', 'theme', theme)
+            
+            with open(self.config_file, 'w', encoding='utf-8') as f:
+                self.config.write(f)
+            
+            logger.info(f"主题设置已保存: {theme}")
+            return True
+        except Exception as e:
+            logger.error(f"保存主题设置失败: {e}")
+            return False
 
     def save_ai_config(self, api_key: str, model: str) -> bool:
         """保存AI配置到配置文件"""
@@ -858,6 +1052,331 @@ class AIConfigDialog(QDialog):
             QMessageBox.critical(self, "错误", "保存 AI 配置失败！请检查文件权限。")
 
 
+class VerificationResultDialog(QDialog):
+    """核查结果通知弹窗"""
+    
+    def __init__(self, result: dict, conclusion: str, parent=None):
+        super().__init__(parent)
+        self.result = result
+        self.conclusion = conclusion
+        self.setWindowTitle(f"核查结果: {conclusion}")
+        self.setMinimumSize(950, 650)  # 增加宽度以容纳4列，增加高度以显示更多内容
+        self.setup_ui()
+    
+    def setup_ui(self):
+        """设置UI"""
+        layout = QVBoxLayout(self)
+        
+        # 标题区域
+        title_widget = QWidget()
+        title_layout = QHBoxLayout(title_widget)
+        title_layout.setContentsMargins(10, 10, 10, 10)
+        
+        # 根据结论显示不同的图标和颜色
+        conclusion_lower = self.conclusion.lower()
+        if any(kw in conclusion_lower for kw in ["通过", "成功", "匹配", "正确", "ok", "pass"]):
+            icon = "✅"
+            color = "#28a745"
+            bg_color = "#d4edda"
+        elif any(kw in conclusion_lower for kw in ["失败", "错误", "不匹配", "异常", "fail", "error"]):
+            icon = "❌"
+            color = "#dc3545"
+            bg_color = "#f8d7da"
+        else:
+            icon = "⚠️"
+            color = "#856404"
+            bg_color = "#fff3cd"
+        
+        title_label = QLabel(f"{icon} {self.conclusion}")
+        title_font = QFont()
+        title_font.setPointSize(16)
+        title_font.setBold(True)
+        title_label.setFont(title_font)
+        title_label.setStyleSheet(f"color: {color}; padding: 10px; background-color: {bg_color}; border-radius: 5px;")
+        title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title_layout.addWidget(title_label)
+        
+        layout.addWidget(title_widget)
+        
+        # 创建表格（4列：检查项、订单值、配置值、差异说明）
+        self.table = QTableWidget()
+        self.table.setColumnCount(4)
+        self.table.setHorizontalHeaderLabels(["检查项", "订单值", "配置值", "差异说明"])
+        
+        # 设置表格样式 - 紧凑模式
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)  # 检查项列自适应
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)  # 订单值列可调整
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)  # 配置值列可调整
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)  # 差异说明列拉伸
+        
+        # 设置初始列宽 - 优化布局以支持换行
+        self.table.setColumnWidth(1, 280)  # 订单值列（增加宽度以减少换行）
+        self.table.setColumnWidth(2, 180)  # 配置值列
+        
+        # 紧凑样式设置
+        self.table.setAlternatingRowColors(True)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setWordWrap(True)  # 启用自动换行
+        self.table.verticalHeader().setVisible(False)  # 隐藏行号
+        self.table.verticalHeader().setDefaultSectionSize(30)  # 设置默认行高为更紧凑
+        self.table.setTextElideMode(Qt.TextElideMode.ElideNone)  # 不省略文本，完整显示
+        
+        # 设置表格字体为更小的字体以提高信息密度
+        table_font = QFont("Microsoft YaHei", 9)
+        self.table.setFont(table_font)
+        
+        # 设置表格样式表 - 减少内边距，优化换行显示
+        self.table.setStyleSheet("""
+            QTableWidget {
+                gridline-color: #d0d0d0;
+            }
+            QTableWidget::item {
+                padding: 3px 5px;
+                line-height: 1.3;
+            }
+            QHeaderView::section {
+                background-color: #f0f0f0;
+                padding: 5px;
+                border: 1px solid #d0d0d0;
+                font-weight: bold;
+                font-size: 9pt;
+            }
+        """)
+        
+        # 填充表格数据
+        self.populate_table()
+        
+        layout.addWidget(self.table)
+        
+        # 统计信息
+        stats_label = QLabel(self.get_statistics())
+        stats_label.setStyleSheet("padding: 10px; background-color: #f8f9fa; border-radius: 5px; font-size: 12px;")
+        layout.addWidget(stats_label)
+        
+        # 按钮区域
+        button_layout = QHBoxLayout()
+        button_layout.addStretch()
+        
+        # 导出按钮
+        export_btn = QPushButton("📄 导出结果")
+        export_btn.clicked.connect(self.export_result)
+        button_layout.addWidget(export_btn)
+        
+        # 关闭按钮
+        close_btn = QPushButton("✓ 确定")
+        close_btn.setMinimumWidth(100)
+        close_btn.clicked.connect(self.accept)
+        button_layout.addWidget(close_btn)
+        
+        layout.addLayout(button_layout)
+    
+    def populate_table(self):
+        """填充表格数据 - 根据实际核查结果格式"""
+        rows = []
+        
+        # 遍历结果字典，提取比对项
+        for key, value in self.result.items():
+            # 跳过序号、总体结论、不匹配项、产品名称这些元数据（序号和产品名称必须匹配，无需展示）
+            if key in ["序号", "总体结论", "不匹配项", "产品名称"]:
+                continue
+            
+            # 解析每个检查项
+            if isinstance(value, dict):
+                # 标准格式：包含"订单值"、"配置值"、"是否匹配"、"差异说明"等字段
+                order_val = value.get("订单值", "")
+                config_val = value.get("配置值", "")
+                is_match_str = value.get("是否匹配", "")
+                diff_desc = value.get("差异说明", "")
+                
+                # 判断是否匹配
+                if is_match_str:
+                    is_match = is_match_str in ["是", "匹配", "一致", "True", "true", "yes"]
+                else:
+                    # 如果没有明确说明，通过订单值和配置值判断
+                    is_match = str(order_val).strip() == str(config_val).strip()
+                
+                # 构建显示文本
+                order_display = str(order_val) if order_val else "-"
+                config_display = str(config_val) if config_val else "-"
+                
+                # 差异说明单独显示，添加图标
+                if diff_desc:
+                    diff_icon = "✓" if is_match else "⚠"
+                    diff_display = f"{diff_icon} {diff_desc}"
+                else:
+                    diff_display = "-"
+                
+                rows.append({
+                    "item": key,
+                    "order": order_display,
+                    "config": config_display,
+                    "diff": diff_display,
+                    "match": is_match
+                })
+            elif isinstance(value, str):
+                # 如果值是字符串，尝试解析
+                # 可能是简单的描述性文本
+                is_match = "匹配" in value or "一致" in value or "正确" in value or "是" in value
+                rows.append({
+                    "item": key,
+                    "order": value,
+                    "config": "",
+                    "diff": "-",
+                    "match": is_match
+                })
+        
+        # 设置表格行数
+        self.table.setRowCount(len(rows))
+        
+        # 填充数据
+        for i, row in enumerate(rows):
+            # 检查项（第一列）
+            item_widget = QTableWidgetItem(row["item"])
+            item_font = QFont("Microsoft YaHei", 9, QFont.Weight.Bold)
+            item_widget.setFont(item_font)
+            item_widget.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            self.table.setItem(i, 0, item_widget)
+            
+            # 订单值（第二列）- 优化长文本显示
+            order_text = row["order"]
+            # 如果文本过长，手动插入换行符以优化显示
+            if len(order_text) > 50 and '\n' not in order_text:
+                # 在合适的位置插入换行（如括号、逗号后）
+                order_text = self.smart_wrap_text(order_text, 45)
+            
+            order_widget = QTableWidgetItem(order_text)
+            order_widget.setFont(QFont("Microsoft YaHei", 8))
+            order_widget.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            self.table.setItem(i, 1, order_widget)
+            
+            # 配置值（第三列）
+            config_widget = QTableWidgetItem(row["config"])
+            config_widget.setFont(QFont("Microsoft YaHei", 8))
+            config_widget.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            self.table.setItem(i, 2, config_widget)
+            
+            # 差异说明（第四列）
+            diff_widget = QTableWidgetItem(row["diff"])
+            diff_widget.setFont(QFont("Microsoft YaHei", 8))
+            diff_widget.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            self.table.setItem(i, 3, diff_widget)
+            
+            # 根据匹配状态设置行颜色
+            if row["match"]:
+                # 匹配 - 浅绿色背景
+                bg_color = QColor(212, 237, 218)  # #d4edda
+                text_color = QColor(21, 87, 36)   # #155724
+            else:
+                # 不匹配 - 浅红色背景
+                bg_color = QColor(248, 215, 218)  # #f8d7da
+                text_color = QColor(114, 28, 36)  # #721c24
+            
+            # 应用颜色到所有列
+            for col in range(4):
+                item = self.table.item(i, col)
+                if item:
+                    item.setBackground(QBrush(bg_color))
+                    item.setForeground(QBrush(text_color))
+        
+        # 自动调整行高以适应内容（支持多行文本）
+        self.table.resizeRowsToContents()
+        
+        # 优化行高 - 移除固定的最小/最大高度限制，让其真正自适应
+        for i in range(len(rows)):
+            # 获取自动计算的行高
+            auto_height = self.table.rowHeight(i)
+            
+            # 计算实际需要的高度（基于文本内容）
+            max_text_height = 0
+            for col in range(4):
+                item = self.table.item(i, col)
+                if item:
+                    # 获取单元格文本
+                    text = item.text()
+                    # 计算文本行数（简单估算）
+                    line_count = text.count('\n') + 1
+                    # 估算每行高度（字体8pt约12px + 行间距）
+                    estimated_height = line_count * 16 + 10  # 10px为上下padding
+                    max_text_height = max(max_text_height, estimated_height)
+            
+            # 使用自动高度和估算高度中的较大值，但设置合理的范围
+            final_height = max(auto_height, max_text_height)
+            final_height = max(30, min(final_height, 150))  # 最小30px，最大150px
+            
+            self.table.setRowHeight(i, final_height)
+    
+    def smart_wrap_text(self, text: str, max_length: int = 45) -> str:
+        """智能换行：在合适的位置插入换行符"""
+        if len(text) <= max_length:
+            return text
+        
+        # 在括号、逗号、下划线等分隔符处换行
+        result = []
+        current_line = ""
+        
+        for char in text:
+            current_line += char
+            # 在特定字符后检查是否需要换行
+            if char in ['(', ')', ',', '_', '-'] and len(current_line) >= max_length:
+                result.append(current_line)
+                current_line = ""
+        
+        # 添加剩余部分
+        if current_line:
+            result.append(current_line)
+        
+        return '\n'.join(result) if len(result) > 1 else text
+    
+    def get_statistics(self):
+        """获取统计信息"""
+        total = self.table.rowCount()
+        matched = 0
+        unmatched = 0
+        
+        for i in range(total):
+            item = self.table.item(i, 0)
+            if item:
+                bg_color = item.background().color()
+                # 判断是绿色还是红色（绿色的green值大于red值）
+                if bg_color.green() > bg_color.red():
+                    matched += 1
+                else:
+                    unmatched += 1
+        
+        # 添加emoji图标
+        stats_text = f"📊 统计: 共 {total} 项"
+        if matched > 0:
+            stats_text += f" | ✅ 匹配 {matched} 项"
+        if unmatched > 0:
+            stats_text += f" | ❌ 不匹配 {unmatched} 项"
+        
+        return stats_text
+    
+    def export_result(self):
+        """导出结果"""
+        try:
+            import json
+            from datetime import datetime
+            
+            # 选择保存路径
+            file_path, _ = QFileDialog.getSaveFileName(
+                self,
+                "导出核查结果",
+                f"核查结果_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+                "JSON文件 (*.json);;文本文件 (*.txt)"
+            )
+            
+            if file_path:
+                with open(file_path, 'w', encoding='utf-8') as f:
+                    json.dump(self.result, f, ensure_ascii=False, indent=2)
+                
+                QMessageBox.information(self, "成功", f"结果已导出到:\n{file_path}")
+        except Exception as e:
+            QMessageBox.critical(self, "错误", f"导出失败: {str(e)}")
+
+
 class CacheDetailDialog(QDialog):
     """缓存详情对话框"""
     def __init__(self, parent=None):
@@ -929,7 +1448,7 @@ class CacheDetailDialog(QDialog):
 
 
 class StepFlowWidget(QWidget):
-    """三步核查流程图组件"""
+    """三步核查流程图组件 - 紧凑优雅设计"""
 
     # 步骤状态
     STATUS_PENDING = "pending"   # 等待中
@@ -939,14 +1458,13 @@ class StepFlowWidget(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setMinimumHeight(120)  # 增加高度 (100 -> 120) 以完整显示模型名称
+        self.setMinimumHeight(70)
+        self.setMaximumHeight(70)
         self.steps = {
             1: {"name": "分析HTML", "status": self.STATUS_PENDING},
             2: {"name": "分析配置", "status": self.STATUS_PENDING},
             3: {"name": "智能比对", "status": self.STATUS_PENDING}
         }
-        self.current_step = 0
-        self.animation_offset = 0  # 箭头动画偏移量
 
     def set_step_status(self, step: int, status: str, is_cached: bool = False, model_name: str = ""):
         """设置步骤状态"""
@@ -964,11 +1482,10 @@ class StepFlowWidget(QWidget):
             self.steps[step_id]["is_cached"] = False
             if "model" in self.steps[step_id]:
                 self.steps[step_id]["model"] = ""
-        self.current_step = 0
         self.update()
 
     def paintEvent(self, event):
-        """绘制流程图"""
+        """绘制流程图 - 紧凑优雅风格"""
         from PySide6.QtGui import QPainter
         from PySide6.QtCore import Qt
 
@@ -978,167 +1495,222 @@ class StepFlowWidget(QWidget):
         width = self.width()
         height = self.height()
 
-        # 不绘制背景，使用父控件背景（透明）
-        # 计算步骤位置 - 使用更小的圆形（缩小40%），增加左右边距
-        circle_radius = 17  # 圆的半径
-        margin_x = 30  # 左右边距
-        spacing = (width - 2 * margin_x - 6 * circle_radius) / 4
-        y = height / 2 - 15  # 进一步上移圆形 (10 -> 15)，留出下方两行文字的空间
+        # 紧凑布局参数
+        step_width = 150
+        step_height = 50
+        spacing = 50  # 箭头区域
+        total_width = 3 * step_width + 2 * spacing
+        start_x = (width - total_width) / 2
+        y = (height - step_height) / 2
 
-        # 绘制连接箭头
-        self._draw_arrows(painter, width, height, circle_radius, spacing)
+        # 先绘制连接箭头（在步骤下方）
+        self._draw_connections(painter, start_x, y, step_width, step_height, spacing)
 
-        # 绘制三个步骤（圆形）- 加上左边距
+        # 绘制三个步骤
         for i in range(1, 4):
-            x = margin_x + spacing + (i - 1) * (2 * circle_radius + spacing) + circle_radius
-            self._draw_step_circle(painter, x, y, circle_radius, i)
+            x = start_x + (i - 1) * (step_width + spacing)
+            self._draw_step_card(painter, x, y, step_width, step_height, i)
 
-    def _draw_step_circle(self, painter, cx, cy, radius, step_num):
-        """绘制单个步骤（圆形）"""
+    def _draw_step_card(self, painter, x, y, width, height, step_num):
+        """绘制单个步骤卡片 - 紧凑设计"""
         from PySide6.QtGui import QColor, QPen, QFont
         from PySide6.QtCore import QRectF, Qt
 
         step = self.steps[step_num]
         status = step["status"]
-
-        # 根据状态和缓存情况确定颜色
         is_cached = step.get("is_cached", False)
-        
-        if status == self.STATUS_PENDING:
-            bg_color = QColor("#6c757d")  # 灰色
-            border_color = QColor("#495057")
-        elif status == self.STATUS_RUNNING:
-            bg_color = QColor("#ffc107")  # 黄色
-            border_color = QColor("#d39e00")
-        elif status == self.STATUS_SUCCESS:
-            # 成功状态统一使用绿色，但区分实时和缓存
-            if is_cached:
-                bg_color = QColor("#28a745")  # 深绿色 (已缓存)
-                border_color = QColor("#1e7e34")
+
+        # 获取当前应用的主题（通过检查窗口背景色）
+        app = QApplication.instance()
+        if app:
+            palette = app.palette()
+            window_color = palette.color(QPalette.Window)
+            # 判断是否为浅色主题：如果窗口背景色较亮（R+G+B > 300）
+            is_light_theme = (window_color.red() + window_color.green() + window_color.blue()) > 300
+        else:
+            is_light_theme = False
+
+        # 配色方案 - 根据主题选择
+        if is_light_theme:
+            # 浅色主题配色
+            if status == self.STATUS_PENDING:
+                bg_color = QColor(240, 240, 240, 230)  # 浅灰背景
+                border_color = QColor("#cccccc")         # 浅灰边框
+                text_color = QColor("#333333")           # 深灰文字
+                num_color = QColor("#666666")            # 中灰编号
+            elif status == self.STATUS_RUNNING:
+                bg_color = QColor(230, 230, 230, 230)  # 浅灰背景
+                border_color = QColor("#ff9800")        # 橙色边框（保持不变）
+                text_color = QColor("#000000")          # 黑色文字
+                num_color = QColor("#ff9800")           # 橙色编号
+            elif status == self.STATUS_SUCCESS:
+                if is_cached:
+                    bg_color = QColor(230, 245, 235, 230)  # 浅绿背景
+                    border_color = QColor("#4caf50")        # 标准绿边框
+                    text_color = QColor("#000000")          # 黑色文字
+                    num_color = QColor("#4caf50")           # 绿色编号
+                else:
+                    bg_color = QColor(230, 245, 235, 230)  # 浅绿背景
+                    border_color = QColor("#00e676")        # 亮绿边框
+                    text_color = QColor("#000000")          # 黑色文字
+                    num_color = QColor("#00e676")           # 亮绿色编号
+            elif status == self.STATUS_ERROR:
+                bg_color = QColor(245, 230, 230, 230)  # 浅红背景
+                border_color = QColor("#f44336")        # 红色边框
+                text_color = QColor("#000000")          # 黑色文字
+                num_color = QColor("#f44336")           # 红色编号
             else:
-                bg_color = QColor("#2ecc71")  # 翠绿色 (实时调用成功)
-                border_color = QColor("#27ae60")
-        elif status == self.STATUS_ERROR:
-            bg_color = QColor("#dc3545")  # 红色
-            border_color = QColor("#bd2130")
+                bg_color = QColor(240, 240, 240, 230)  # 浅灰背景
+                border_color = QColor("#cccccc")         # 浅灰边框
+                text_color = QColor("#333333")           # 深灰文字
+                num_color = QColor("#666666")            # 中灰编号
         else:
-            bg_color = QColor("#6c757d")
-            border_color = QColor("#495057")
+            # 深色主题配色（保持原有逻辑）
+            if status == self.STATUS_PENDING:
+                bg_color = QColor(50, 50, 50, 200)  # 半透明深灰
+                border_color = QColor("#555555")
+                text_color = QColor("#aaaaaa")
+                num_color = QColor("#666666")
+            elif status == self.STATUS_RUNNING:
+                bg_color = QColor(40, 40, 40, 230)
+                border_color = QColor("#ff9800")  # 橙色
+                text_color = QColor("#ffffff")
+                num_color = QColor("#ff9800")
+            elif status == self.STATUS_SUCCESS:
+                if is_cached:
+                    bg_color = QColor(20, 50, 30, 230)
+                    border_color = QColor("#4caf50")  # 标准绿
+                    text_color = QColor("#ffffff")
+                    num_color = QColor("#4caf50")
+                else:
+                    bg_color = QColor(20, 50, 30, 230)
+                    border_color = QColor("#00e676")  # 亮绿
+                    text_color = QColor("#ffffff")
+                    num_color = QColor("#00e676")
+            elif status == self.STATUS_ERROR:
+                bg_color = QColor(50, 20, 20, 230)
+                border_color = QColor("#f44336")  # 红色
+                text_color = QColor("#ffffff")
+                num_color = QColor("#f44336")
+            else:
+                bg_color = QColor(50, 50, 50, 200)
+                border_color = QColor("#555555")
+                text_color = QColor("#aaaaaa")
+                num_color = QColor("#666666")
 
-        # 编号使用白色
-        text_color = QColor("#ffffff")
-
-        # 根据状态确定图标
-        if status == self.STATUS_PENDING:
-            icon = ""
-        elif status == self.STATUS_RUNNING:
-            icon = "⚡"
-        elif status == self.STATUS_SUCCESS:
-            icon = "✅"
-        elif status == self.STATUS_ERROR:
-            icon = "❌"
-        else:
-            icon = ""
-
-        # 绘制圆形背景（边框缩小40%）
-        painter.setPen(QPen(border_color, 1.5))
+        # 绘制卡片背景
+        rect = QRectF(x, y, width, height)
+        painter.setPen(QPen(border_color, 2))
         painter.setBrush(bg_color)
-        painter.drawEllipse(cx - radius, cy - radius, 2 * radius, 2 * radius)
+        painter.drawRoundedRect(rect, 6, 6)
 
-        # 绘制步骤编号（在中心）- 缩小字体40%
-        num_font = QFont("Arial", 10, QFont.Weight.Bold)  # 16 -> 10
+        # 绘制编号（左侧小圆圈）
+        circle_r = 12
+        circle_x = x + 18
+        circle_y = y + height / 2
+        
+        painter.setPen(QPen(num_color, 1.5))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(circle_x - circle_r, circle_y - circle_r, 2 * circle_r, 2 * circle_r)
+        
+        num_font = QFont("Arial", 10, QFont.Weight.Bold)
         painter.setFont(num_font)
-        painter.setPen(text_color)
-
-        # 绘制编号
-        num_rect = QRectF(cx - radius, cy - radius, 2 * radius, 2 * radius)
+        painter.setPen(num_color)
+        num_rect = QRectF(circle_x - circle_r, circle_y - circle_r, 2 * circle_r, 2 * circle_r)
         painter.drawText(num_rect, Qt.AlignmentFlag.AlignCenter, str(step_num))
 
-        # 绘制步骤名称（在圆下方）
-        name_font = QFont("Microsoft YaHei", 8, QFont.Weight.Bold)
+        # 绘制步骤名称（居中偏右）
+        name_font = QFont("Microsoft YaHei", 11, QFont.Weight.Bold)
         painter.setFont(name_font)
-        name_color = QColor("#28a745")  # 绿色
-        painter.setPen(name_color)
-        # 增加文字矩形的宽度和高度，确保文字完整显示
-        name_rect = QRectF(cx - radius - 20, cy + radius + 2, 2 * radius + 40, 20)
-        painter.drawText(name_rect, Qt.AlignmentFlag.AlignCenter, step["name"])
+        painter.setPen(text_color)
+        name_rect = QRectF(x + 40, y + 8, width - 50, 20)
+        painter.drawText(name_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, 
+                        step["name"])
 
-        # 绘制模型名称 (在步骤名称下方)
+        # 绘制模型名称（小字，底部）
         model_name = step.get("model", "")
         if model_name:
-            model_font = QFont("Consolas", 7)
+            model_font = QFont("Consolas", 8)  # 增大字体 7->8
             painter.setFont(model_font)
-            painter.setPen(QColor("#666666"))  # 稍深的灰色
-            model_rect = QRectF(cx - radius - 30, cy + radius + 18, 2 * radius + 60, 20)
-            painter.drawText(model_rect, Qt.AlignmentFlag.AlignCenter, model_name)
+            painter.setPen(QColor("#bbbbbb"))  # 更亮的颜色 #999999->#bbbbbb
+            model_rect = QRectF(x + 40, y + 28, width - 50, 16)
+            if len(model_name) > 18:
+                model_name = model_name[:15] + "..."
+            painter.drawText(model_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, 
+                           model_name)
 
-        # 如果是运行状态，在顶部绘制图标
+        # 状态图标（右上角小图标）
         if status == self.STATUS_RUNNING:
-            icon_font = QFont("Segoe UI Emoji", 8)  # 12 -> 8
+            icon = "●"
+            icon_color = QColor("#ff9800")
+        elif status == self.STATUS_SUCCESS:
+            icon = "✓"
+            icon_color = num_color
+        elif status == self.STATUS_ERROR:
+            icon = "✕"
+            icon_color = QColor("#f44336")
+        else:
+            icon = ""
+            icon_color = QColor("#666666")
+
+        if icon:
+            icon_font = QFont("Arial", 12, QFont.Weight.Bold)
             painter.setFont(icon_font)
-            painter.setPen(text_color)
-            icon_rect = QRectF(cx - 8, cy - radius - 12, 16, 12)  # 调整位置
+            painter.setPen(icon_color)
+            icon_rect = QRectF(x + width - 25, y + 5, 20, 20)
             painter.drawText(icon_rect, Qt.AlignmentFlag.AlignCenter, icon)
 
-    def _draw_arrows(self, painter, width, height, circle_radius, spacing):
-        """绘制连接箭头（圆形之间的箭头）"""
-        from PySide6.QtGui import QPainterPath, QPen, QColor
-        from PySide6.QtCore import Qt
+    def _draw_connections(self, painter, start_x, y, step_width, step_height, spacing):
+        """绘制步骤之间的连接箭头 - 简洁风格"""
+        from PySide6.QtGui import QPen, QColor, QPolygonF
+        from PySide6.QtCore import QPointF
 
-        margin_x = 30  # 左右边距
-        arrow_y = height / 2
+        line_y = y + step_height / 2
 
-        # 箭头1: 圆1 -> 圆2
-        x1 = margin_x + spacing + circle_radius * 2 + 5
-        x2 = margin_x + spacing * 2 + circle_radius * 2 - 5
-        self._draw_arrow(painter, x1, arrow_y, x2, arrow_y, 1)
+        # 箭头1
+        x1 = start_x + step_width + 5
+        x2 = start_x + step_width + spacing - 5
+        self._draw_arrow(painter, x1, line_y, x2, line_y, 1)
 
-        # 箭头2: 圆2 -> 圆3
-        x1 = margin_x + spacing * 2 + circle_radius * 4 + 5
-        x2 = margin_x + spacing * 3 + circle_radius * 4 - 5
-        self._draw_arrow(painter, x1, arrow_y, x2, arrow_y, 2)
+        # 箭头2
+        x1 = start_x + step_width + spacing + step_width + 5
+        x2 = start_x + 2 * step_width + 2 * spacing - 5
+        self._draw_arrow(painter, x1, line_y, x2, line_y, 2)
 
     def _draw_arrow(self, painter, x1, y1, x2, y2, arrow_num):
-        """绘制单个箭头"""
-        from PySide6.QtGui import QPainterPath, QPen, QColor, QPolygonF
-        from PySide6.QtCore import QPointF, Qt
+        """绘制单个箭头 - 简洁风格"""
+        from PySide6.QtGui import QPen, QColor, QPolygonF
+        from PySide6.QtCore import QPointF
 
-        # 检查箭头是否应该高亮
+        # 判断是否激活
         is_active = False
-        if arrow_num == 1 and self.steps[1]["status"] in [self.STATUS_RUNNING, self.STATUS_SUCCESS]:
-            if self.steps[2]["status"] == self.STATUS_PENDING:
-                is_active = True
-        elif arrow_num == 2 and self.steps[2]["status"] in [self.STATUS_RUNNING, self.STATUS_SUCCESS]:
-            if self.steps[3]["status"] == self.STATUS_PENDING:
-                is_active = True
+        if arrow_num == 1 and self.steps[1]["status"] == self.STATUS_SUCCESS:
+            is_active = True
+        elif arrow_num == 2 and self.steps[2]["status"] == self.STATUS_SUCCESS:
+            is_active = True
 
-        # 箭头颜色
+        # 颜色
         if is_active:
-            arrow_color = QColor("#ffc107")
-            arrow_width = 3
+            color = QColor("#00e676")
+            width = 2
         else:
-            arrow_color = QColor("#dee2e6")
-            arrow_width = 2
+            color = QColor("#555555")
+            width = 1.5
 
-        # 创建路径
-        path = QPainterPath()
+        # 绘制线条
+        painter.setPen(QPen(color, width))
+        painter.drawLine(x1, y1, x2 - 8, y2)
 
-        # 线条
-        path.moveTo(x1, y1)
-        path.lineTo(x2 - 10, y1)
-
-        # 箭头头部
-        arrow_head = QPolygonF([
-            QPointF(x2, y1),
-            QPointF(x2 - 10, y1 - 5),
-            QPointF(x2 - 10, y1 + 5)
+        # 绘制箭头
+        arrow_size = 6
+        arrow = QPolygonF([
+            QPointF(x2, y2),
+            QPointF(x2 - arrow_size, y2 - arrow_size / 2),
+            QPointF(x2 - arrow_size, y2 + arrow_size / 2)
         ])
-        path.addPolygon(arrow_head)
-
-        # 绘制
-        painter.setPen(QPen(arrow_color, arrow_width))
-        painter.setBrush(arrow_color)
-        painter.drawPath(path)
+        painter.setBrush(color)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawPolygon(arrow)
 
 
 class MainWindow(QMainWindow):
@@ -1199,6 +1771,9 @@ class MainWindow(QMainWindow):
         """初始化 UI"""
         self.setWindowTitle("订单审核工具 v2.0")
         self.setMinimumSize(1400, 900)
+
+        # 创建工具栏（包含主题切换按钮）
+        self.create_toolbar()
 
         # 创建菜单栏
         self.create_menu_bar()
@@ -1360,6 +1935,65 @@ class MainWindow(QMainWindow):
         # 结果展示区域
         result_tabs = self.create_result_tabs()
         main_layout.addWidget(result_tabs, 1)
+
+    def create_toolbar(self):
+        """创建工具栏"""
+        toolbar = QToolBar("主工具栏")
+        toolbar.setMovable(False)
+        toolbar.setIconSize(QSize(24, 24))
+        self.addToolBar(toolbar)
+        
+        # 添加主题切换按钮
+        self.theme_action = QAction(self)
+        self.update_theme_button_icon()
+        self.theme_action.setToolTip("切换主题")
+        self.theme_action.triggered.connect(self.toggle_theme)
+        toolbar.addAction(self.theme_action)
+        
+        # 添加分隔符
+        toolbar.addSeparator()
+        
+        # 可以在这里添加其他工具栏按钮
+    
+    def update_theme_button_icon(self):
+        """更新主题按钮图标"""
+        current_theme = self.config_manager.get_theme()
+        if current_theme == ThemeManager.DARK_THEME:
+            self.theme_action.setText("🌙 深色")
+            self.theme_action.setToolTip("当前: 深色主题 (点击切换到浅色)")
+        else:
+            self.theme_action.setText("☀️ 浅色")
+            self.theme_action.setToolTip("当前: 浅色主题 (点击切换到深色)")
+    
+    def toggle_theme(self):
+        """切换主题"""
+        current_theme = self.config_manager.get_theme()
+        
+        if current_theme == ThemeManager.DARK_THEME:
+            new_theme = ThemeManager.LIGHT_THEME
+            ThemeManager.apply_light_theme(QApplication.instance())
+        else:
+            new_theme = ThemeManager.DARK_THEME
+            ThemeManager.apply_dark_theme(QApplication.instance())
+        
+        # 保存主题设置
+        self.config_manager.save_theme(new_theme)
+        
+        # 更新按钮图标
+        self.update_theme_button_icon()
+        
+        # 重新应用日志文本框的样式
+        self.update_log_text_style()
+        
+        self.append_log(f"✅ 主题已切换为: {'浅色' if new_theme == ThemeManager.LIGHT_THEME else '深色'}")
+    
+    def update_log_text_style(self):
+        """更新日志文本框样式"""
+        current_theme = self.config_manager.get_theme()
+        if current_theme == ThemeManager.DARK_THEME:
+            self.log_text.setStyleSheet("QTextEdit { background-color: #1e1e1e; color: #d4d4d4; }")
+        else:
+            self.log_text.setStyleSheet("QTextEdit { background-color: #ffffff; color: #000000; }")
 
     def create_menu_bar(self):
         """创建菜单栏"""
@@ -1605,8 +2239,8 @@ class MainWindow(QMainWindow):
         font = QFont("Consolas", 10)
         font.setStyleHint(QFont.Monospace)
         self.log_text.setFont(font)
-        # 设置为深色背景
-        self.log_text.setStyleSheet("QTextEdit { background-color: #1e1e1e; color: #d4d4d4; }")
+        # 根据主题设置背景色
+        self.update_log_text_style()
         tabs.addTab(self.log_text, "📝 日志")
 
         return tabs
@@ -1680,17 +2314,37 @@ class MainWindow(QMainWindow):
             self.order_type_label.setText(f"📋 检测到普通订单: {order_type}")
             self.order_type_label.setStyleSheet("color: blue;")
 
-    def format_dict_to_string(self, data: dict, indent: int = 0) -> str:
-        """将字典格式化为易读的字符串，保持原始顺序"""
+    def format_dict_to_string(self, data: dict, indent: int = 0, order_keys: list = None) -> str:
+        """将字典格式化为易读的字符串，支持自定义顺序"""
         lines = []
         prefix = "  " * indent
 
         try:
-            for key, value in data.items():
+            # 如果提供了顺序，按指定顺序处理；否则按字典原有顺序
+            if order_keys is not None:
+                keys_to_process = [k for k in order_keys if k in data]
+                # 添加剩余的键（保持原有顺序）
+                remaining_keys = [k for k in data.keys() if k not in keys_to_process]
+                all_keys = keys_to_process + remaining_keys
+            else:
+                # 强制按数字前缀数值排序（最可靠方式）
+                def get_numeric_value(key):
+                    import re
+                    # 提取键名中的第一个数字
+                    numbers = re.findall(r'\d+', key)
+                    if numbers:
+                        return int(numbers[0])
+                    return float('inf')  # 没有数字的放在最后
+                
+                # 按数值大小排序
+                all_keys = sorted(data.keys(), key=get_numeric_value)
+            
+            for key in all_keys:
+                value = data[key]
                 if isinstance(value, dict):
                     lines.append(f"{prefix}{key}:")
                     # 递归处理嵌套字典
-                    nested_str = self.format_dict_to_string(value, indent + 1)
+                    nested_str = self.format_dict_to_string(value, indent + 1, order_keys=None)
                     if nested_str:
                         lines.append(nested_str)
                 elif isinstance(value, list):
@@ -1701,7 +2355,7 @@ class MainWindow(QMainWindow):
                         for i, item in enumerate(value):
                             if isinstance(item, dict):
                                 lines.append(f"{prefix}  [{i}]:")
-                                nested_str = self.format_dict_to_string(item, indent + 2)
+                                nested_str = self.format_dict_to_string(item, indent + 2, order_keys=None)
                                 if nested_str:
                                     lines.append(nested_str)
                             else:
@@ -1712,9 +2366,13 @@ class MainWindow(QMainWindow):
                     lines.append(f"{prefix}{key}: {value}")
 
             return "\n".join(lines)
-        except Exception:
+        except Exception as e:
             # 如果格式化失败，使用 json.dumps 作为后备方案
-            # 不要在这里调用 self.append_log，因为可能不在主线程
+            import json
+            try:
+                return json.dumps(data, ensure_ascii=False, indent=2)
+            except:
+                return str(data)
             try:
                 import json
                 return json.dumps(data, ensure_ascii=False, indent=2)
@@ -2074,8 +2732,29 @@ class MainWindow(QMainWindow):
         """订单信息提取完成"""
         try:
             self.order_info = order_info
-            # 显示提取的订单信息
-            formatted = self.format_dict_to_string(order_info)
+            # 强制按指定顺序排序（确保1-10的顺序）
+            ORDER_INFO_ORDER = [
+                "1.序号", "2.产品名称", "3.产品硬件信息", "4.产品软件信息", 
+                "5.版本信息", "6.厂商代码", "7.芯片代码", "8.网省信息", 
+                "9.是否南网订单", "10.备注"
+            ]
+            
+            # 创建有序数据（确保顺序）
+            ordered_data = OrderedDict()
+            for key in ORDER_INFO_ORDER:
+                if key in order_info:
+                    ordered_data[key] = order_info[key]
+            
+            # 添加任何其他未在顺序列表中的字段
+            for key in order_info.keys():
+                if key not in ordered_data:
+                    ordered_data[key] = order_info[key]
+            
+            # 显示提取的订单信息（使用固定顺序）
+            formatted = self.format_dict_to_string(
+                ordered_data,
+                order_keys=ORDER_INFO_ORDER if all(k in order_info for k in ORDER_INFO_ORDER) else None
+            )
             self.order_info_text.setPlainText(formatted)
             self.append_log(f"✅ 订单信息提取完成: {len(order_info)} 个字段")
 
@@ -2089,8 +2768,35 @@ class MainWindow(QMainWindow):
         """配置信息提取完成"""
         try:
             self.config_info = config_info
-            # 显示提取的配置信息
-            formatted = self.format_dict_to_string(config_info)
+            # 定义配置信息显示顺序（按实际JSON键名）
+            CONFIG_INFO_ORDER = [
+                "1.序号", "2.产品名称", "3.产品硬件信息", "4.产品软件信息",
+                "5.版本信息", "6.厂商代码", "7.芯片代码", "8.网省信息",
+                "9.是否南网订单", "10.备注"
+            ]
+            # 强制按指定顺序显示（确保1-10的正确顺序）
+            EXPECTED_ORDER = [
+                "1.序号", "2.产品名称", "3.产品硬件信息", "4.产品软件信息",
+                "5.版本信息", "6.厂商代码", "7.芯片代码", "8.网省信息",
+                "9.是否南网订单", "10.备注"
+            ]
+            
+            # 创建有序数据
+            ordered_config = OrderedDict()
+            for key in EXPECTED_ORDER:
+                if key in config_info:
+                    ordered_config[key] = config_info[key]
+            
+            # 添加任何其他未在顺序列表中的字段
+            for key in config_info.keys():
+                if key not in ordered_config:
+                    ordered_config[key] = config_info[key]
+            
+            # 显示提取的配置信息（使用固定顺序）
+            formatted = self.format_dict_to_string(
+                ordered_config,
+                order_keys=EXPECTED_ORDER if all(k in config_info for k in EXPECTED_ORDER) else None
+            )
             self.config_info_text.setPlainText(formatted)
             self.append_log(f"✅ 配置信息提取完成: {len(config_info)} 个字段")
 
@@ -2119,7 +2825,31 @@ class MainWindow(QMainWindow):
                 # 步骤 3 的状态更新现在由 on_step_status_changed 统一处理
                 self.verification_result = result
                 try:
-                    formatted_result = self.format_dict_to_string(result)
+                    # 定义核查结果的字段顺序（使用固定顺序列表，确保按1-11的数字顺序）
+                    VERIFICATION_ORDER = [
+                        "1.序号", "2.产品名称",
+                        "3.产品硬件信息", "4.产品软件信息",
+                        "5.版本信息", "6.厂商代码",
+                        "7.芯片代码", "8.网省信息",
+                        "9.备注", "10.总体结论", "11.不匹配项"
+                    ]
+                    
+                    # 创建有序数据（严格按照 VERIFICATION_ORDER 的顺序）
+                    ordered_result = OrderedDict()
+                    for key in VERIFICATION_ORDER:
+                        if key in result:
+                            ordered_result[key] = result[key]
+                    
+                    # 添加任何其他未在顺序列表中的字段（按原始顺序追加到最后）
+                    for key in result.keys():
+                        if key not in ordered_result:
+                            ordered_result[key] = result[key]
+                    
+                    # 使用 order_keys 参数传递固定顺序，避免内部重新排序
+                    formatted_result = self.format_dict_to_string(
+                        ordered_result, 
+                        order_keys=VERIFICATION_ORDER if all(k in result for k in VERIFICATION_ORDER) else None
+                    )
                     self.verification_result_text.setPlainText(formatted_result)
                 except Exception as format_err:
                     self.append_log(f"⚠️ 格式化核查结果失败: {format_err}")
@@ -2137,7 +2867,16 @@ class MainWindow(QMainWindow):
 
                 # 更新时间统计
                 self.update_time_stats()
-                QMessageBox.information(self, "成功", f"✅ {message}")
+                
+                # 显示核查结果通知弹窗
+                try:
+                    self.show_verification_result_dialog(result)
+                except Exception as dialog_err:
+                    self.append_log(f"⚠️ 显示结果弹窗失败: {dialog_err}")
+                    import traceback
+                    traceback.print_exc()
+                    # 如果弹窗失败，使用传统消息框
+                    QMessageBox.information(self, "成功", f"✅ {message}")
             else:
                 # 步骤 3 的失败状态也由 on_step_status_changed 处理
                 # 核查失败，显示未知状态
@@ -2162,7 +2901,7 @@ class MainWindow(QMainWindow):
             self.progress_bar.setVisible(False)
 
     def update_overall_conclusion(self, result: Optional[Dict[str, Any]]):
-        """更新总体结论显示"""
+        """更新总体结论显示 - 智能查找总体结论"""
         if not result:
             # 未知结论 - 透明背景
             self.overall_conclusion_label.setText("❓ 未知结论")
@@ -2171,36 +2910,104 @@ class MainWindow(QMainWindow):
             )
             return
 
-        conclusion = result.get("总体结论", "")
+        # 尝试多种方式查找总体结论
+        conclusion = None
+        
+        # 方式1: 直接查找"总体结论"键
+        if "总体结论" in result:
+            conclusion = result["总体结论"]
+        
+        # 方式2: 查找包含"结论"的键
+        if not conclusion:
+            for key in result.keys():
+                if "结论" in key or "conclusion" in key.lower():
+                    conclusion = result[key]
+                    self.append_log(f"📋 从键 '{key}' 获取总体结论")
+                    break
+        
+        # 方式3: 如果结果是嵌套字典，递归查找
+        if not conclusion:
+            def find_conclusion_recursive(data, depth=0):
+                if depth > 3:  # 限制递归深度
+                    return None
+                if isinstance(data, dict):
+                    for key, value in data.items():
+                        if "结论" in str(key) or "conclusion" in str(key).lower():
+                            return value
+                        if isinstance(value, (dict, list)):
+                            result = find_conclusion_recursive(value, depth + 1)
+                            if result:
+                                return result
+                elif isinstance(data, list):
+                    for item in data:
+                        result = find_conclusion_recursive(item, depth + 1)
+                        if result:
+                            return result
+                return None
+            
+            conclusion = find_conclusion_recursive(result)
+            if conclusion:
+                self.append_log(f"📋 通过递归查找获取总体结论")
+        
+        # 方式4: 查找最后一个字段（通常总体结论在最后）
+        if not conclusion and isinstance(result, dict) and len(result) > 0:
+            last_key = list(result.keys())[-1]
+            last_value = result[last_key]
+            # 如果最后一个值是字符串且包含关键词，可能是结论
+            if isinstance(last_value, str) and any(kw in last_value for kw in ["通过", "失败", "匹配", "不匹配", "正确", "错误"]):
+                conclusion = last_value
+                self.append_log(f"📋 从最后一个字段 '{last_key}' 获取总体结论")
 
         if not conclusion:
-            # 未找到总体结论 - 透明背景
+            # 未找到总体结论 - 显示调试信息
             self.overall_conclusion_label.setText("❓ 未找到结论")
             self.overall_conclusion_label.setStyleSheet(
                 "QLabel { padding: 8px; border-radius: 6px; color: #856404; }"
             )
+            self.append_log(f"⚠️ 未找到总体结论，结果键: {list(result.keys())}")
             return
 
+        # 转换为字符串
+        conclusion_str = str(conclusion)
+
         # 判断结论类型
-        conclusion_lower = conclusion.lower()
+        conclusion_lower = conclusion_str.lower()
         if any(keyword in conclusion_lower for keyword in ["通过", "成功", "匹配", "正确", "ok", "pass"]):
             # 通过 - 透明背景，绿色文字
-            self.overall_conclusion_label.setText(f"✅ 核查通过 {conclusion}")
+            self.overall_conclusion_label.setText(f"✅ 核查通过: {conclusion_str}")
             self.overall_conclusion_label.setStyleSheet(
                 "QLabel { padding: 8px; border-radius: 6px; color: #28a745; }"
             )
         elif any(keyword in conclusion_lower for keyword in ["失败", "错误", "不匹配", "异常", "fail", "error"]):
             # 失败 - 透明背景，红色文字
-            self.overall_conclusion_label.setText(f"❌ 核查失败 {conclusion}")
+            self.overall_conclusion_label.setText(f"❌ 核查失败: {conclusion_str}")
             self.overall_conclusion_label.setStyleSheet(
                 "QLabel { padding: 8px; border-radius: 6px; color: #dc3545; }"
             )
         else:
             # 其他结论（警告/部分匹配等）- 透明背景
-            self.overall_conclusion_label.setText(f"⚠️ {conclusion}")
+            self.overall_conclusion_label.setText(f"⚠️ {conclusion_str}")
             self.overall_conclusion_label.setStyleSheet(
                 "QLabel { padding: 8px; border-radius: 6px; color: #856404; }"
             )
+    
+    def show_verification_result_dialog(self, result: dict):
+        """显示核查结果通知弹窗"""
+        # 获取总体结论
+        conclusion = "未知结论"
+        
+        # 尝试多种方式查找总体结论
+        if "总体结论" in result:
+            conclusion = str(result["总体结论"])
+        else:
+            for key in result.keys():
+                if "结论" in key or "conclusion" in key.lower():
+                    conclusion = str(result[key])
+                    break
+        
+        # 创建并显示对话框
+        dialog = VerificationResultDialog(result, conclusion, self)
+        dialog.exec()
 
     def on_reset_button_clicked(self):
         """重置按钮点击"""
@@ -2442,8 +3249,14 @@ class MainWindow(QMainWindow):
 
             if success and result:
                 self.order_info = result
+                # 定义订单信息显示顺序
+                ORDER_INFO_ORDER = [
+                    "1.序号", "2.产品名称", "3.产品硬件信息", "4.产品软件信息", 
+                    "5.版本信息", "6.厂商代码", "7.芯片代码", "8.网省信息", 
+                    "9.是否南网订单", "10.备注"
+                ]
                 # 显示提取的订单信息
-                formatted = self.format_dict_to_string(result)
+                formatted = self.format_dict_to_string(result, order_keys=ORDER_INFO_ORDER)
                 self.order_info_text.setPlainText(formatted)
                 self.append_log(f"✅ 步骤1完成，提取到 {len(result)} 个字段")
                 QMessageBox.information(self, "成功", "步骤1完成: 订单信息提取成功！")
@@ -2473,9 +3286,17 @@ class MainWindow(QMainWindow):
 
             if success and result:
                 self.config_info = result
+                # 定义配置信息显示顺序（与AI提取的字段名匹配）
+                CONFIG_INFO_ORDER = [
+                    "1.序号", "2.产品名称", "3.产品硬件信息", "4.产品软件信息",
+                    "5.版本信息", "6.厂商代码", "7.芯片代码", "8.网省信息",
+                    "9.是否南网订单", "10.备注"
+                ]
                 # 显示提取的配置信息
-                formatted = self.format_dict_to_string(result)
+                formatted = self.format_dict_to_string(result, order_keys=CONFIG_INFO_ORDER)
+                print(f"result={result}")
                 self.config_info_text.setPlainText(formatted)
+                print(f"formatted={formatted}")
                 self.append_log(f"✅ 步骤2完成，提取到 {len(result)} 个字段")
                 QMessageBox.information(self, "成功", "步骤2完成: 配置信息提取成功！")
             else:
@@ -2504,15 +3325,36 @@ class MainWindow(QMainWindow):
 
             if success and result:
                 self.verification_result = result
-                # 显示核查结果
-                formatted = self.format_dict_to_string(result)
-                self.verification_result_text.setPlainText(formatted)
+                # 定义核查结果显示顺序（可根据实际需要调整）
+                VERIFICATION_RESULT_ORDER = [
+                    "核查结论", "问题列表", "建议措施", "置信度", "处理建议", 
+                    "相关依据", "备注"
+                ]
+                # 直接显示原始JSON（保持AI返回的原始顺序）
+                import json
+                try:
+                    # 如果是字典，用json.dumps保持顺序
+                    if isinstance(result, dict):
+                        formatted = json.dumps(result, ensure_ascii=False, indent=2)
+                    else:
+                        formatted = str(result)
+                    self.verification_result_text.setPlainText(formatted)
+                except Exception as e:
+                    self.verification_result_text.setPlainText(str(result))
                 self.append_log(f"✅ 步骤3完成: 核查比对成功")
 
                 # 更新总体结论显示
                 self.update_overall_conclusion(result)
 
-                QMessageBox.information(self, "成功", "步骤3完成: 核查比对成功！")
+                # 显示核查结果通知弹窗
+                try:
+                    self.show_verification_result_dialog(result)
+                except Exception as dialog_err:
+                    self.append_log(f"⚠️ 显示结果弹窗失败: {dialog_err}")
+                    import traceback
+                    traceback.print_exc()
+                    # 如果弹窗失败，使用传统消息框
+                    QMessageBox.information(self, "成功", "步骤3完成: 核查比对成功！")
             else:
                 self.append_log(f"❌ 步骤3失败: {message}")
                 QMessageBox.critical(self, "失败", f"步骤3失败: {message}")
@@ -2528,25 +3370,21 @@ def main():
     """主函数"""
     app = QApplication(sys.argv)
 
-    # 设置应用样式
-    app.setStyle("Fusion")
-
-    # 设置暗色主题
-    palette = QPalette()
-    palette.setColor(QPalette.Window, QColor(53, 53, 53))
-    palette.setColor(QPalette.WindowText, Qt.white)
-    palette.setColor(QPalette.Base, QColor(25, 25, 25))
-    palette.setColor(QPalette.AlternateBase, QColor(53, 53, 53))
-    palette.setColor(QPalette.ToolTipBase, Qt.white)
-    palette.setColor(QPalette.ToolTipText, Qt.white)
-    palette.setColor(QPalette.Text, Qt.white)
-    palette.setColor(QPalette.Button, QColor(53, 53, 53))
-    palette.setColor(QPalette.ButtonText, Qt.white)
-    palette.setColor(QPalette.BrightText, Qt.red)
-    palette.setColor(QPalette.Link, QColor(42, 130, 218))
-    palette.setColor(QPalette.Highlight, QColor(42, 130, 218))
-    palette.setColor(QPalette.HighlightedText, Qt.black)
-    app.setPalette(palette)
+    # 加载配置以获取主题设置
+    try:
+        config_manager = ConfigManager()
+        theme = config_manager.get_theme()
+        
+        # 应用主题
+        if theme == ThemeManager.LIGHT_THEME:
+            ThemeManager.apply_light_theme(app)
+        else:
+            ThemeManager.apply_dark_theme(app)
+        
+        logger.info(f"应用主题: {theme}")
+    except Exception as e:
+        logger.error(f"加载主题失败，使用默认深色主题: {e}")
+        ThemeManager.apply_dark_theme(app)
 
     # 创建主窗口
     window = MainWindow()
