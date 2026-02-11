@@ -124,7 +124,7 @@ async def extract_all_frames_content(page_or_frame, depth=0, max_depth=3):
         return ""
 
 
-async def crawl_order_info(order_number, login_url, username="lirt", password="Liruitao234897"):
+async def crawl_order_info(order_number, login_url, username="lirt", password="Liruitao234897", cancel_flag=None):
     """
     Crawl order information by order number
 
@@ -133,6 +133,7 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
         login_url: The login URL
         username: Username for login (default: "lirt")
         password: Password for login (default: "Liruitao234897")
+        cancel_flag: Optional callable that returns True if task should be cancelled
 
     Returns:
         dict: Order information or None if not found
@@ -275,6 +276,12 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
         print("✓ 80% zoom confirmed - will maintain this ratio throughout")
 
         try:
+            # 检查取消标志
+            if cancel_flag and cancel_flag():
+                print("⚠ 任务已取消，停止爬虫")
+                await browser.close()
+                return None
+
             # Navigate to login page
             print(f"Navigating to {login_url}")
             await page.goto(login_url)
@@ -429,6 +436,12 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
                     print("\nLogin timeout. Please ensure you're logged in and try again.")
                     print("You can manually continue by closing this script and running it again after login.")
                     return None
+
+            # 检查取消标志
+            if cancel_flag and cancel_flag():
+                print("⚠ 任务已取消，停止爬虫")
+                await browser.close()
+                return None
 
             # Navigate to order report page
             print("\nNavigating to '市场需求协同' menu...")
@@ -777,6 +790,12 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
             print("\n=== Navigating to Submenu ===")
 
             # Check if this is a change order
+            # 检查取消标志
+            if cancel_flag and cancel_flag():
+                print("⚠ 任务已取消，停止爬虫")
+                await browser.close()
+                return None
+
             if is_change_order(order_number):
                 print(f"\n🔄 检测到变更订单号: {order_number}")
                 print("📍 将导航到变更订单报表页面")

@@ -8,6 +8,7 @@
 
 from PySide6.QtCore import QThread, Signal
 import time
+import copy
 from result_cache import ResultCache
 
 
@@ -85,6 +86,10 @@ class SingleStep1Thread(QThread):
     def run(self):
         """执行步骤1"""
         try:
+            self.log_signal.emit("="*80)
+            self.log_signal.emit("🔍 [DEBUG] SingleStep1Thread.run() 开始执行")
+            self.log_signal.emit("="*80)
+            
             start_time = time.time()
             model = self._get_model_config('step1_model', 'glm-4.6v-flash')
             model_display = self._get_model_display_name(model)
@@ -102,53 +107,107 @@ class SingleStep1Thread(QThread):
                 html_input = user_info_prefix + self.order_html_content
                 self.log_signal.emit(f"📋 步骤1: 用户指定产品 - 序号: {self.user_serial or '未指定'}, 名称: {self.user_name or '未指定'}")
 
-            # 检查缓存
+            # 检查缓存（只缓存AI原始响应,多产品选择每次都要做）
+            result = None
             if not self.force_refresh:
-                cached = self.cache.get(1, html_input, params)
-                if cached:
-                    self.log_signal.emit("⚡ 步骤1命中缓存")
-                    self.step_status_signal.emit(1, "success", True, model_display)
-                    self.progress_signal.emit(100, "步骤1完成（缓存）")
-                    self.finished_signal.emit(True, "步骤1完成（使用缓存）", cached['output'])
+                self.log_signal.emit("🔍 [DEBUG] 准备查询缓存...")
+                cached_raw = self.cache.get(2, html_input + "_raw", params)
+                self.log_signal.emit(f"🔍 [DEBUG] cached_raw 类型: {type(cached_raw)}")
+                self.log_signal.emit(f"🔍 [DEBUG] cached_raw 为空: {cached_raw is None}")
+                self.log_signal.emit(f"🔍 [DEBUG] cached_raw 值: {cached_raw}")
+                if cached_raw:
+                    self.log_signal.emit("⚡ 步骤2命中缓存（原始响应）")
+                    result = cached_raw['output']
+                    self.log_signal.emit(f"🔍 [DEBUG] result 类型: {type(result)}")
+                    self.log_signal.emit(f"🔍 [DEBUG] result 是否列表: {isinstance(result, list)}")
+                    if isinstance(result, list):
+                        self.log_signal.emit(f"🔍 [DEBUG] result 长度: {len(result)}")
+                else:
+                    self.log_signal.emit("🔍 [DEBUG] 未命中缓存")
+            
+            # 如果没有缓存，调用API
+            if result is None:
+                self.log_signal.emit("🔍 [DEBUG] 准备调用API...")
+                self.step_status_signal.emit(2, "running", False, model_display)
+                self.progress_signal.emit(30, "正在分析订单HTML...")
+            
+                self.log_signal.emit("🔍 [DEBUG] 调用 zhipu_ai.analyze_order_content")
+                result = self.zhipu_ai.analyze_order_content(
+                    html_input,
+                    content_type="html",
+                    prompt=self.prompt,
+                    model=model
+                )
+                self.log_signal.emit(f"🔍 [DEBUG] API返回，result 类型: {type(result)}")
+                self.log_signal.emit(f"🔍 [DEBUG] API返回，result 是否列表: {isinstance(result, list)}")
+                if isinstance(result, list):
+                    self.log_signal.emit(f"🔍 [DEBUG] API返回，result 长度: {len(result)}")
+            
+                # 保存原始响应到缓存（用于多产品选择）
+                if result and not self.force_refresh:
+                    self.log_signal.emit("🔍 [DEBUG] 准备保存缓存...")
+                    self.cache.set(2, html_input + "_raw", params, result, model)
+                    print("[THREAD-PRINT] 缓存保存完成（直接print）", flush=True)
+                    self.log_signal.emit("🔍 [DEBUG] 缓存保存完成")
+            
+            # 统一处理结果（无论是从缓存还是API获取）
+            print("[THREAD-PRINT] 开始处理结果...", flush=True)
+            self.log_signal.emit("🔍 [DEBUG] 开始处理结果...")
+            if result:
+                self.log_signal.emit("🔍 [DEBUG] result 不为空，开始处理")
+                # 处理多产品匹配
+                all_products = None
+                if isinstance(result, list):
+                    self.log_signal.emit(f"🔍 [DEBUG] result 是列表，长度: {len(result)}")
+                    all_products = [dict(p) for p in result]  # 深拷贝每个产品，避免循环引用
+                    if len(result) > 1:
+                        self.log_signal.emit(f"⚠️ 检测到 {len(result)} 个产品，将使用第一个产品（可通过输入产品序号指定）")
+                    result = result[0] if len(result) > 0 else None
+                    self.log_signal.emit(f"🔍 [DEBUG] 提取第一个产品，result 类型: {type(result)}")
+
+                if result is None:
+                    self.log_signal.emit("❌ 步骤2失败: 无法解析产品信息")
+                    self.step_status_signal.emit(2, "error", False, model_display)
+                    self.finished_signal.emit(False, "步骤2失败: 无法解析产品信息", {})
                     return
 
-            # 调用API
-            self.step_status_signal.emit(1, "running", False, model_display)
-            self.progress_signal.emit(30, "正在分析订单HTML...")
-            
-            result = self.zhipu_ai.analyze_order_content(
-                html_input,
-                content_type="html",
-                prompt=self.prompt,
-                model=model
-            )
-
-            if result:
-                # 处理多产品匹配
-                if isinstance(result, list) and len(result) > 0:
-                    result = result[0]
-
                 # 用户输入覆盖
+                self.log_signal.emit("🔍 [DEBUG] 处理用户输入覆盖...")
                 if self.user_serial: result['序号'] = self.user_serial
                 if self.user_name: result['产品名称'] = self.user_name
 
-                # 保存缓存
-                self.cache.set(1, html_input, params, result, model)
-                
+                # 如果有多个产品，添加到结果中供GUI显示选择
+                self.log_signal.emit(f"🔍 [DEBUG] 检查多产品: all_products={all_products is not None}, len={len(all_products) if all_products else 0}")
+                if all_products and len(all_products) > 1:
+                    self.log_signal.emit(f"🔍 [DEBUG] 添加 _all_products 字段")
+                    result['_all_products'] = all_products
+                    result['_multi_product_count'] = len(all_products)
+                    self.log_signal.emit(f"🔍 [DEBUG] _all_products 字段已添加，result keys: {list(result.keys())}")
+
                 elapsed = time.time() - start_time
-                self.log_signal.emit(f"✅ 步骤1完成，耗时: {elapsed:.2f}秒")
-                self.step_status_signal.emit(1, "success", False, model_display)
-                self.progress_signal.emit(100, "步骤1完成")
-                self.finished_signal.emit(True, "步骤1完成", result)
+                self.log_signal.emit(f"✅ 步骤2完成，耗时: {elapsed:.2f}秒")
+                self.step_status_signal.emit(2, "success", False, model_display)
+                self.progress_signal.emit(100, "步骤2完成")
+                self.log_signal.emit("🔍 [DEBUG] 准备发送 finished_signal")
+                print(f"[THREAD-PRINT] 准备发送 finished_signal, result keys: {list(result.keys())}", flush=True)
+                self.finished_signal.emit(True, "步骤2完成", result)
+                print("[THREAD-PRINT] finished_signal 已发送", flush=True)
+                self.log_signal.emit("🔍 [DEBUG] finished_signal 已发送")
             else:
-                self.log_signal.emit("❌ 步骤1失败: API返回空结果")
-                self.step_status_signal.emit(1, "error", False, model_display)
-                self.finished_signal.emit(False, "步骤1失败: API返回空结果", {})
+                self.log_signal.emit("❌ 步骤2失败: API返回空结果")
+                self.step_status_signal.emit(2, "error", False, model_display)
+                self.finished_signal.emit(False, "步骤2失败: API返回空结果", {})
+            
+            self.log_signal.emit("="*80)
+            self.log_signal.emit("🔍 [DEBUG] SingleStep1Thread.run() 执行完毕")
+            self.log_signal.emit("="*80)
 
         except Exception as e:
-            self.log_signal.emit(f"❌ 步骤1异常: {str(e)}")
-            self.step_status_signal.emit(1, "error", False, "")
-            self.finished_signal.emit(False, f"步骤1异常: {str(e)}", {})
+            self.log_signal.emit(f"❌ [FATAL] 步骤2线程异常: {str(e)}")
+            import traceback
+            self.log_signal.emit(f"❌ [FATAL] 异常堆栈:\n{traceback.format_exc()}")
+            self.step_status_signal.emit(2, "error", False, "")
+            self.finished_signal.emit(False, f"步骤2异常: {str(e)}", {})
 
 
 class SingleStep2Thread(QThread):
@@ -244,18 +303,18 @@ class SingleStep2Thread(QThread):
 
             # 检查缓存
             if not self.force_refresh:
-                cached = self.cache.get(2, config_input, params)
+                cached = self.cache.get(3, config_input, params)
                 if cached:
-                    self.log_signal.emit("⚡ 步骤2命中缓存")
-                    self.step_status_signal.emit(2, "success", True, model_display)
-                    self.progress_signal.emit(100, "步骤2完成（缓存）")
-                    self.finished_signal.emit(True, "步骤2完成（使用缓存）", cached['output'])
+                    self.log_signal.emit("⚡ 步骤3命中缓存")
+                    self.step_status_signal.emit(3, "success", True, model_display)
+                    self.progress_signal.emit(100, "步骤3完成（缓存）")
+                    self.finished_signal.emit(True, "步骤3完成（使用缓存）", cached['output'])
                     return
 
             # 调用API
-            self.step_status_signal.emit(2, "running", False, model_display)
+            self.step_status_signal.emit(3, "running", False, model_display)
             self.progress_signal.emit(30, "正在分析配置信息...")
-            
+
             result = self.zhipu_ai.analyze_order_content(
                 config_input,
                 content_type="text",
@@ -273,22 +332,22 @@ class SingleStep2Thread(QThread):
                 if self.user_name: result['产品名称'] = self.user_name
 
                 # 保存缓存
-                self.cache.set(2, config_input, params, result, model)
-                
+                self.cache.set(3, config_input, params, result, model)
+
                 elapsed = time.time() - start_time
-                self.log_signal.emit(f"✅ 步骤2完成，耗时: {elapsed:.2f}秒")
-                self.step_status_signal.emit(2, "success", False, model_display)
-                self.progress_signal.emit(100, "步骤2完成")
-                self.finished_signal.emit(True, "步骤2完成", result)
+                self.log_signal.emit(f"✅ 步骤3完成，耗时: {elapsed:.2f}秒")
+                self.step_status_signal.emit(3, "success", False, model_display)
+                self.progress_signal.emit(100, "步骤3完成")
+                self.finished_signal.emit(True, "步骤3完成", result)
             else:
-                self.log_signal.emit("❌ 步骤2失败: API返回空结果")
-                self.step_status_signal.emit(2, "error", False, model_display)
-                self.finished_signal.emit(False, "步骤2失败: API返回空结果", {})
+                self.log_signal.emit("❌ 步骤3失败: API返回空结果")
+                self.step_status_signal.emit(3, "error", False, model_display)
+                self.finished_signal.emit(False, "步骤3失败: API返回空结果", {})
 
         except Exception as e:
-            self.log_signal.emit(f"❌ 步骤2异常: {str(e)}")
-            self.step_status_signal.emit(2, "error", False, "")
-            self.finished_signal.emit(False, f"步骤2异常: {str(e)}", {})
+            self.log_signal.emit(f"❌ 步骤3异常: {str(e)}")
+            self.step_status_signal.emit(3, "error", False, "")
+            self.finished_signal.emit(False, f"步骤3异常: {str(e)}", {})
 
 
 class SingleStep3Thread(QThread):
@@ -375,18 +434,18 @@ class SingleStep3Thread(QThread):
 
             # 检查缓存
             if not self.force_refresh:
-                cached = self.cache.get(3, verification_input, params)
+                cached = self.cache.get(4, verification_input, params)
                 if cached:
-                    self.log_signal.emit("⚡ 步骤3命中缓存")
-                    self.step_status_signal.emit(3, "success", True, model_display)
-                    self.progress_signal.emit(100, "步骤3完成（缓存）")
-                    self.finished_signal.emit(True, "步骤3完成（使用缓存）", cached['output'])
+                    self.log_signal.emit("⚡ 步骤4命中缓存")
+                    self.step_status_signal.emit(4, "success", True, model_display)
+                    self.progress_signal.emit(100, "步骤4完成（缓存）")
+                    self.finished_signal.emit(True, "步骤4完成（使用缓存）", cached['output'])
                     return
 
             # 调用API
-            self.step_status_signal.emit(3, "running", False, model_display)
+            self.step_status_signal.emit(4, "running", False, model_display)
             self.progress_signal.emit(30, "正在进行智能比对...")
-            
+
             result = self.zhipu_ai.analyze_order_content(
                 verification_input,
                 content_type="text",
@@ -396,19 +455,19 @@ class SingleStep3Thread(QThread):
 
             if result:
                 # 保存缓存
-                self.cache.set(3, verification_input, params, result, model)
-                
+                self.cache.set(4, verification_input, params, result, model)
+
                 elapsed = time.time() - start_time
-                self.log_signal.emit(f"✅ 步骤3完成，耗时: {elapsed:.2f}秒")
-                self.step_status_signal.emit(3, "success", False, model_display)
-                self.progress_signal.emit(100, "步骤3完成")
-                self.finished_signal.emit(True, "步骤3完成", result)
+                self.log_signal.emit(f"✅ 步骤4完成，耗时: {elapsed:.2f}秒")
+                self.step_status_signal.emit(4, "success", False, model_display)
+                self.progress_signal.emit(100, "步骤4完成")
+                self.finished_signal.emit(True, "步骤4完成", result)
             else:
-                self.log_signal.emit("❌ 步骤3失败: API返回空结果")
-                self.step_status_signal.emit(3, "error", False, model_display)
-                self.finished_signal.emit(False, "步骤3失败: API返回空结果", {})
+                self.log_signal.emit("❌ 步骤4失败: API返回空结果")
+                self.step_status_signal.emit(4, "error", False, model_display)
+                self.finished_signal.emit(False, "步骤4失败: API返回空结果", {})
 
         except Exception as e:
-            self.log_signal.emit(f"❌ 步骤3异常: {str(e)}")
-            self.step_status_signal.emit(3, "error", False, "")
-            self.finished_signal.emit(False, f"步骤3异常: {str(e)}", {})
+            self.log_signal.emit(f"❌ 步骤4异常: {str(e)}")
+            self.step_status_signal.emit(4, "error", False, "")
+            self.finished_signal.emit(False, f"步骤4异常: {str(e)}", {})

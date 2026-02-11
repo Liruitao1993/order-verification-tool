@@ -166,33 +166,56 @@ class VerificationWorkerThread(QThread):
             html_input = user_info_prefix + self.order_html_content
             self.log_signal.emit(f"📋 步骤1: 用户指定产品 - 序号: {self.user_serial or '未指定'}, 名称: {self.user_name or '未指定'}")
 
-        # 1. 检查缓存
+        # 1. 检查缓存（原始响应）
+        result = None
         if not self.force_refresh:
-            cached = self.cache.get(1, html_input, params)
-            if cached:
-                self.log_signal.emit("⚡ 步骤1命中缓存")
-                self.step_status_signal.emit(1, "success", True, model_display)
-                return cached['output']
+            cached_raw = self.cache.get(2, html_input + "_raw", params)
+            if cached_raw:
+                self.log_signal.emit("⚡ 步骤2命中缓存（原始响应）")
+                result = cached_raw['output']
 
         # 2. 调用API (带重试)
-        self.step_status_signal.emit(1, "running", False, model_display)
-        result = self._call_ai_with_retry(html_input, "html", prompt, model)
+        if result is None:
+            self.step_status_signal.emit(2, "running", False, model_display)
+            result = self._call_ai_with_retry(html_input, "html", prompt, model)
+            
+            # 保存原始响应到缓存
+            if result and not self.force_refresh:
+                self.cache.set(2, html_input + "_raw", params, result, model)
 
+        # 3. 统一处理结果（无论是从缓存还是API获取）
         if result:
             # 处理多产品匹配
+            all_products = None
             if isinstance(result, list):
-                result = self._match_product(result) or result[0]
+                all_products = [dict(p) for p in result]  # 深拷贝每个产品，避免循环引用
+                matched = self._match_product(result)
+                if matched:
+                    result = matched
+                elif len(result) > 0:
+                    if len(result) > 1:
+                        self.log_signal.emit(f"⚠️ 检测到 {len(result)} 个产品，未匹配到用户指定产品，使用第一个")
+                    result = result[0]
+                else:
+                    result = None
+
+            if result is None:
+                self.log_signal.emit("❌ 步骤2失败: 无法解析产品信息")
+                self.step_status_signal.emit(2, "error", False, model_display)
+                return None
 
             # 用户输入覆盖
             if self.user_serial: result['序号'] = self.user_serial
             if self.user_name: result['产品名称'] = self.user_name
 
-            # 保存缓存
-            self.cache.set(1, html_input, params, result, model)
-            self.step_status_signal.emit(1, "success", False, model_display)
+            # 如果有多个产品，添加到结果中供GUI显示选择
+            if all_products and len(all_products) > 1:
+                result['_all_products'] = all_products
+                result['_multi_product_count'] = len(all_products)
+            self.step_status_signal.emit(2, "success", False, model_display)
             return result
 
-        self.step_status_signal.emit(1, "error", False, model_display)
+        self.step_status_signal.emit(2, "error", False, model_display)
         return None
 
     def _execute_step2(self):
@@ -216,14 +239,14 @@ class VerificationWorkerThread(QThread):
 
         # 1. 检查缓存
         if not self.force_refresh:
-            cached = self.cache.get(2, config_input, params)
+            cached = self.cache.get(3, config_input, params)
             if cached:
-                self.log_signal.emit("⚡ 步骤2命中缓存")
-                self.step_status_signal.emit(2, "success", True, model_display)
+                self.log_signal.emit("⚡ 步骤3命中缓存")
+                self.step_status_signal.emit(3, "success", True, model_display)
                 return cached['output']
 
         # 2. 调用API (带重试)
-        self.step_status_signal.emit(2, "running", False, model_display)
+        self.step_status_signal.emit(3, "running", False, model_display)
         result = self._call_ai_with_retry(config_input, "text", prompt, model)
 
         if result:
@@ -233,11 +256,11 @@ class VerificationWorkerThread(QThread):
             if self.user_serial: result['序号'] = self.user_serial
             if self.user_name: result['产品名称'] = self.user_name
 
-            self.cache.set(2, config_input, params, result, model)
-            self.step_status_signal.emit(2, "success", False, model_display)
+            self.cache.set(3, config_input, params, result, model)
+            self.step_status_signal.emit(3, "success", False, model_display)
             return result
 
-        self.step_status_signal.emit(2, "error", False, model_display)
+        self.step_status_signal.emit(3, "error", False, model_display)
         return None
 
     def _execute_step3(self, order_info, config_info):
@@ -250,22 +273,22 @@ class VerificationWorkerThread(QThread):
 
         # 1. 检查缓存
         if not self.force_refresh:
-            cached = self.cache.get(3, verification_input, params)
+            cached = self.cache.get(4, verification_input, params)
             if cached:
-                self.log_signal.emit("⚡ 步骤3命中缓存")
-                self.step_status_signal.emit(3, "success", True, model_display)
+                self.log_signal.emit("⚡ 步骤4命中缓存")
+                self.step_status_signal.emit(4, "success", True, model_display)
                 return cached['output']
 
         # 2. 调用API (带重试)
-        self.step_status_signal.emit(3, "running", False, model_display)
+        self.step_status_signal.emit(4, "running", False, model_display)
         result = self._call_ai_with_retry(verification_input, "text", prompt, model)
 
         if result:
-            self.cache.set(3, verification_input, params, result, model)
-            self.step_status_signal.emit(3, "success", False, model_display)
+            self.cache.set(4, verification_input, params, result, model)
+            self.step_status_signal.emit(4, "success", False, model_display)
             return result
 
-        self.step_status_signal.emit(3, "error", False, model_display)
+        self.step_status_signal.emit(4, "error", False, model_display)
         return None
 
     def _call_ai_with_retry(self, content, content_type, prompt, model):

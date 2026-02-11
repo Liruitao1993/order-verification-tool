@@ -13,11 +13,24 @@ import shutil
 
 def clean_build_dirs():
     """清理构建目录"""
-    dirs_to_clean = ['build', 'dist', '__pycache__']
+    dirs_to_clean = ['build', '__pycache__']
     for dir_name in dirs_to_clean:
         if os.path.exists(dir_name):
             print(f"清理目录: {dir_name}")
-            shutil.rmtree(dir_name)
+            try:
+                shutil.rmtree(dir_name)
+            except Exception as e:
+                print(f"  ⚠ 无法清理 {dir_name}: {e}")
+    # 只清理dist中的旧EXE，保留日志
+    if os.path.exists('dist'):
+        print("清理 dist 中的旧EXE文件...")
+        for file in os.listdir('dist'):
+            if file.endswith('.exe'):
+                try:
+                    os.remove(os.path.join('dist', file))
+                    print(f"  ✓ 已删除: {file}")
+                except Exception as e:
+                    print(f"  ⚠ 无法删除 {file}: {e}")
 
 def build_server_exe():
     """使用 PyInstaller 构建后台服务 EXE"""

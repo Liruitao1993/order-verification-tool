@@ -12,6 +12,38 @@ import os
 import configparser
 import requests
 import json
+import subprocess
+import time
+import faulthandler
+import threading
+
+# 启用 faulthandler 来捕捉段错误
+faulthandler.enable()
+
+# 全局异常钩子
+def _global_excepthook(exc_type, exc_value, exc_tb):
+    import traceback
+    error_msg = ''.join(traceback.format_exception(exc_type, exc_value, exc_tb))
+    print(f"\n{'='*80}")
+    print(f"[GLOBAL EXCEPTHOOK] 未捕获的异常:")
+    print(error_msg)
+    print(f"{'='*80}\n")
+    logging.getLogger('GUI_Main').critical(f"[GLOBAL EXCEPTHOOK] {error_msg}")
+    sys.__excepthook__(exc_type, exc_value, exc_tb)
+
+sys.excepthook = _global_excepthook
+
+# 线程异常钩子
+def _thread_excepthook(args):
+    import traceback
+    error_msg = ''.join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback))
+    print(f"\n{'='*80}")
+    print(f"[THREAD EXCEPTHOOK] 线程 {args.thread} 未捕获的异常:")
+    print(error_msg)
+    print(f"{'='*80}\n")
+    logging.getLogger('GUI_Main').critical(f"[THREAD EXCEPTHOOK] {error_msg}")
+
+threading.excepthook = _thread_excepthook
 from typing import Optional, Dict, Any
 from collections import OrderedDict
 from PySide6.QtWidgets import (
@@ -19,9 +51,9 @@ from PySide6.QtWidgets import (
     QGroupBox, QLabel, QLineEdit, QTextEdit, QPushButton, QProgressBar,
     QTabWidget, QSplitter, QCheckBox, QMessageBox, QFileDialog,
     QGridLayout, QFrame, QDialog, QMenuBar, QComboBox, QToolBar,
-    QTableWidget, QTableWidgetItem, QHeaderView
+    QTableWidget, QTableWidgetItem, QHeaderView, QRadioButton
 )
-from PySide6.QtCore import Qt, QThread, Signal, QTimer, QTime, QSize, QUrl
+from PySide6.QtCore import Qt, QThread, Signal, QTimer, QTime, QSize, QUrl, Slot
 from PySide6.QtGui import QFont, QIcon, QPalette, QColor, QAction, QBrush
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWebEngineCore import QWebEngineSettings
@@ -44,7 +76,7 @@ logger = logging.getLogger("GUI_Main")
 
 class ThemeManager:
     """主题管理器"""
-    
+
     LIGHT_THEME = "light"
     DARK_THEME = "dark"
     
@@ -279,9 +311,55 @@ class ConfigManager:
         """获取OA密码"""
         return self.config.get('OA', 'password', fallback='')
 
+    def save_oa_config(self, login_url: str, username: str, password: str) -> bool:
+        """保存OA配置"""
+        try:
+            if 'OA' not in self.config:
+                self.config.add_section('OA')
+
+            self.config.set('OA', 'login_url', login_url)
+            self.config.set('OA', 'username', username)
+            self.config.set('OA', 'password', password)
+
+            with open(self.config_file, 'w', encoding='utf-8') as f:
+                self.config.write(f)
+
+            logger.info("OA配置保存成功")
+            return True
+        except Exception as e:
+            logger.error(f"保存OA配置失败: {e}")
+            return False
+
     def get_server_base_url(self) -> str:
         """获取服务器地址"""
         return self.config.get('SERVER', 'base_url', fallback='http://localhost:8000')
+
+    def get_server_exe_path(self) -> str:
+        """获取服务端exe路径"""
+        return self.config.get('SERVER', 'server_exe_path', fallback='')
+
+    def get_auto_start_server(self) -> bool:
+        """获取是否自动启动服务端"""
+        return self.config.getboolean('SERVER', 'auto_start_server', fallback=False)
+
+    def save_server_config(self, base_url: str, server_exe_path: str, auto_start: bool) -> bool:
+        """保存服务端配置"""
+        try:
+            if 'SERVER' not in self.config:
+                self.config.add_section('SERVER')
+
+            self.config.set('SERVER', 'base_url', base_url)
+            self.config.set('SERVER', 'server_exe_path', server_exe_path)
+            self.config.set('SERVER', 'auto_start_server', str(auto_start).lower())
+
+            with open(self.config_file, 'w', encoding='utf-8') as f:
+                self.config.write(f)
+
+            logger.info("服务端配置保存成功")
+            return True
+        except Exception as e:
+            logger.error(f"保存服务端配置失败: {e}")
+            return False
 
     def get_order_html_prompt(self) -> str:
         """获取订单HTML分析提示词"""
@@ -666,6 +744,32 @@ class APIClient:
         except:
             return False
 
+    def get_all_tasks(self) -> Optional[Dict]:
+        """获取所有爬虫任务"""
+        try:
+            response = self.session.get(f"{self.base_url}/crawl/tasks", timeout=5)
+            if response.status_code == 200:
+                return response.json()
+            else:
+                logger.error(f"获取任务列表失败: {response.status_code}")
+                return None
+        except Exception as e:
+            logger.error(f"获取任务列表异常: {e}")
+            return None
+
+    def stop_task(self, task_id: str) -> Optional[Dict]:
+        """停止指定任务"""
+        try:
+            response = self.session.post(f"{self.base_url}/crawl/stop/{task_id}", timeout=5)
+            if response.status_code == 200:
+                return response.json()
+            else:
+                logger.error(f"停止任务失败: {response.status_code}")
+                return None
+        except Exception as e:
+            logger.error(f"停止任务异常: {e}")
+            return None
+
 
 class ServerCheckThread(QThread):
     """服务器健康检查线程"""
@@ -696,6 +800,17 @@ class CrawlWorkerThread(QThread):
         self.username = username
         self.password = password
         self.task_id = None
+        self._is_stopped = False  # 停止标志
+
+    def stop(self):
+        """停止爬虫线程"""
+        self._is_stopped = True
+        # 如果已有任务ID，调用服务端停止API
+        if self.task_id and self.api_client:
+            try:
+                self.api_client.stop_task(self.task_id)
+            except Exception as e:
+                logger.error(f"停止服务端任务失败: {e}")
 
     def run(self):
         """执行爬虫任务"""
@@ -720,6 +835,12 @@ class CrawlWorkerThread(QThread):
             # 轮询任务状态
             max_retries = 300  # 最多等待 5 分钟
             for i in range(max_retries):
+                # 检查是否被停止
+                if self._is_stopped:
+                    self.log_signal.emit("⚠ 爬虫任务已被用户停止")
+                    self.finished_signal.emit(False, "任务已被用户停止", {})
+                    return
+
                 status_data = self.api_client.get_crawl_status(self.task_id)
 
                 if not status_data:
@@ -739,6 +860,10 @@ class CrawlWorkerThread(QThread):
                         self.finished_signal.emit(False, f"抓取失败: {error_msg}", {})
                         return
 
+                    elif status == 'cancelled':
+                        self.finished_signal.emit(False, "任务已被取消", {})
+                        return
+
                     elif status == 'running':
                         progress = 10 + int((i + 1) / max_retries * 80)
                         self.progress_signal.emit(progress, f"爬虫正在运行中... ({i+1}s)")
@@ -751,6 +876,513 @@ class CrawlWorkerThread(QThread):
         except Exception as e:
             logger.error(f"爬虫线程异常: {e}")
             self.finished_signal.emit(False, f"发生异常: {str(e)}", {})
+
+
+class ServerConfigDialog(QDialog):
+    """服务端配置对话框 - 配置服务端路径和自动启动选项"""
+
+    def __init__(self, config_manager: ConfigManager, parent=None):
+        super().__init__(parent)
+        self.config_manager = config_manager
+        self.setWindowTitle("服务端配置")
+        self.setMinimumWidth(550)
+        self.setMinimumHeight(300)
+        self.setup_ui()
+        self.load_current_config()
+
+    def setup_ui(self):
+        """设置界面布局"""
+        layout = QVBoxLayout(self)
+        layout.setSpacing(15)
+        layout.setContentsMargins(20, 20, 20, 20)
+
+        # 说明文字
+        description = QLabel(
+            "<b>配置爬虫服务端</b><br><br>"
+            "设置服务端程序路径和自动启动选项。"
+        )
+        description.setTextFormat(Qt.TextFormat.RichText)
+        description.setStyleSheet("color: #333; font-size: 12px; padding: 5px;")
+        layout.addWidget(description)
+
+        # 表单布局
+        form_layout = QGridLayout()
+        form_layout.setSpacing(15)
+
+        # 服务器地址
+        form_layout.addWidget(QLabel("服务器地址:"), 0, 0)
+        self.base_url_input = QLineEdit()
+        self.base_url_input.setPlaceholderText("http://localhost:8000")
+        self.base_url_input.setMinimumWidth(350)
+        form_layout.addWidget(self.base_url_input, 0, 1)
+
+        base_url_hint = QLabel("服务端API地址")
+        base_url_hint.setStyleSheet("color: #666; font-size: 10px;")
+        form_layout.addWidget(base_url_hint, 0, 2)
+
+        # 服务端exe路径
+        form_layout.addWidget(QLabel("服务端路径:"), 1, 0)
+        path_layout = QHBoxLayout()
+        self.server_path_input = QLineEdit()
+        self.server_path_input.setPlaceholderText("dist/订单审核服务.exe")
+        self.server_path_input.setMinimumWidth(300)
+        path_layout.addWidget(self.server_path_input)
+
+        browse_btn = QPushButton("浏览...")
+        browse_btn.setFixedWidth(70)
+        browse_btn.clicked.connect(self.browse_server_exe)
+        path_layout.addWidget(browse_btn)
+        form_layout.addLayout(path_layout, 1, 1)
+
+        path_hint = QLabel("服务端exe程序路径")
+        path_hint.setStyleSheet("color: #666; font-size: 10px;")
+        form_layout.addWidget(path_hint, 1, 2)
+
+        # 自动启动选项
+        form_layout.addWidget(QLabel("自动启动:"), 2, 0)
+        self.auto_start_checkbox = QCheckBox("启动客户端时自动启动服务端")
+        self.auto_start_checkbox.setStyleSheet("font-size: 12px;")
+        form_layout.addWidget(self.auto_start_checkbox, 2, 1)
+
+        auto_start_hint = QLabel("建议开启")
+        auto_start_hint.setStyleSheet("color: #666; font-size: 10px;")
+        form_layout.addWidget(auto_start_hint, 2, 2)
+
+        layout.addLayout(form_layout)
+
+        # 添加说明文本
+        hint = QLabel(
+            "💡 提示：路径可以是相对路径（相对于客户端exe所在目录）或绝对路径<br>"
+            "示例相对路径：dist/订单审核服务.exe<br>"
+            "示例绝对路径：E:/tools/订单审核服务.exe"
+        )
+        hint.setTextFormat(Qt.TextFormat.RichText)
+        hint.setStyleSheet("color: #666; font-size: 11px; padding: 10px; background-color: #f5f5f5; border-radius: 5px;")
+        layout.addWidget(hint)
+
+        # 添加按钮
+        button_layout = QHBoxLayout()
+        button_layout.addStretch()
+
+        # 测试连接按钮
+        test_btn = QPushButton("🔌 测试连接")
+        test_btn.setMinimumWidth(120)
+        test_btn.clicked.connect(self.test_connection)
+        button_layout.addWidget(test_btn)
+
+        save_button = QPushButton("💾 保存")
+        save_button.setMinimumWidth(100)
+        save_button.clicked.connect(self.save_config)
+        button_layout.addWidget(save_button)
+
+        cancel_button = QPushButton("❌ 取消")
+        cancel_button.setMinimumWidth(100)
+        cancel_button.clicked.connect(self.reject)
+        button_layout.addWidget(cancel_button)
+
+        layout.addLayout(button_layout)
+
+    def browse_server_exe(self):
+        """浏览选择服务端exe文件"""
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "选择服务端程序",
+            "",
+            "可执行文件 (*.exe);;所有文件 (*.*)"
+        )
+        if file_path:
+            # 尝试转换为相对路径
+            if getattr(sys, 'frozen', False):
+                program_dir = os.path.dirname(sys.executable)
+            else:
+                program_dir = os.path.dirname(os.path.abspath(__file__))
+
+            try:
+                rel_path = os.path.relpath(file_path, program_dir)
+                # 如果相对路径比绝对路径短，使用相对路径
+                if len(rel_path) < len(file_path):
+                    file_path = rel_path
+            except ValueError:
+                pass  # 使用绝对路径
+
+            self.server_path_input.setText(file_path.replace('\\', '/'))
+
+    def load_current_config(self):
+        """加载当前配置"""
+        base_url = self.config_manager.get_server_base_url()
+        server_path = self.config_manager.get_server_exe_path()
+        auto_start = self.config_manager.get_auto_start_server()
+
+        self.base_url_input.setText(base_url)
+        self.server_path_input.setText(server_path)
+        self.auto_start_checkbox.setChecked(auto_start)
+
+    def test_connection(self):
+        """测试服务端连接"""
+        base_url = self.base_url_input.text().strip() or "http://localhost:8000"
+
+        try:
+            import requests
+            response = requests.get(f"{base_url}/health", timeout=5)
+            if response.status_code == 200:
+                QMessageBox.information(self, "成功", "✅ 服务端连接正常！")
+            else:
+                QMessageBox.warning(self, "警告", f"❌ 服务端返回异常状态码: {response.status_code}")
+        except requests.exceptions.ConnectionError:
+            QMessageBox.warning(self, "警告", "❌ 无法连接到服务端\n\n请检查：\n1. 服务端是否已启动\n2. 服务器地址是否正确\n3. 端口是否被占用")
+        except Exception as e:
+            QMessageBox.warning(self, "错误", f"连接测试失败:\n{str(e)}")
+
+    def save_config(self):
+        """保存配置"""
+        base_url = self.base_url_input.text().strip() or "http://localhost:8000"
+        server_path = self.server_path_input.text().strip()
+        auto_start = self.auto_start_checkbox.isChecked()
+
+        # 验证路径（如果提供了路径）
+        if server_path:
+            if getattr(sys, 'frozen', False):
+                program_dir = os.path.dirname(sys.executable)
+            else:
+                program_dir = os.path.dirname(os.path.abspath(__file__))
+
+            full_path = os.path.join(program_dir, server_path)
+            if not os.path.exists(full_path):
+                full_path = server_path
+
+            if not os.path.exists(full_path):
+                reply = QMessageBox.question(
+                    self, "确认",
+                    f"服务端程序不存在:\n{full_path}\n\n是否仍要保存配置？",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No
+                )
+                if reply == QMessageBox.No:
+                    return
+
+        if self.config_manager.save_server_config(base_url, server_path, auto_start):
+            QMessageBox.information(self, "成功", "✅ 服务端配置已保存！")
+            self.accept()
+        else:
+            QMessageBox.critical(self, "错误", "❌ 保存配置失败！")
+
+
+class CrawlerTaskManagerDialog(QDialog):
+    """爬虫任务管理对话框 - 显示和管理所有爬虫任务"""
+
+    def __init__(self, api_client: APIClient, parent=None):
+        super().__init__(parent)
+        self.api_client = api_client
+        self.setWindowTitle("爬虫任务管理")
+        self.setMinimumSize(800, 500)
+        self.setup_ui()
+        self.refresh_tasks()
+
+        # 设置定时器自动刷新任务列表
+        self.refresh_timer = QTimer()
+        self.refresh_timer.timeout.connect(self.refresh_tasks)
+        self.refresh_timer.start(2000)  # 每2秒刷新一次
+
+    def setup_ui(self):
+        """设置界面"""
+        layout = QVBoxLayout(self)
+        layout.setSpacing(10)
+        layout.setContentsMargins(15, 15, 15, 15)
+
+        # 标题
+        title_label = QLabel("🕷️ 爬虫任务列表")
+        title_font = QFont()
+        title_font.setPointSize(14)
+        title_font.setBold(True)
+        title_label.setFont(title_font)
+        title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(title_label)
+
+        # 说明文字
+        desc_label = QLabel("显示所有正在运行和已完成的爬虫任务，可以单独停止某个任务。")
+        desc_label.setStyleSheet("color: #666; font-size: 11px;")
+        desc_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(desc_label)
+
+        # 任务表格
+        self.task_table = QTableWidget()
+        self.task_table.setColumnCount(5)
+        self.task_table.setHorizontalHeaderLabels(["任务ID", "订单号", "状态", "开始时间", "操作"])
+
+        # 设置列宽
+        header = self.task_table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)  # 任务ID
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)  # 订单号
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)  # 状态
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Interactive)  # 开始时间
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)  # 操作
+
+        self.task_table.setColumnWidth(0, 200)
+        self.task_table.setColumnWidth(1, 150)
+        self.task_table.setColumnWidth(3, 150)
+
+        # 表格样式
+        self.task_table.setAlternatingRowColors(True)
+        self.task_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.task_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.task_table.verticalHeader().setVisible(False)
+
+        layout.addWidget(self.task_table)
+
+        # 统计信息
+        self.stats_label = QLabel("正在加载任务列表...")
+        self.stats_label.setStyleSheet("padding: 10px; background-color: #f0f0f0; border-radius: 5px;")
+        layout.addWidget(self.stats_label)
+
+        # 按钮区域
+        button_layout = QHBoxLayout()
+        button_layout.addStretch()
+
+        refresh_btn = QPushButton("🔄 刷新")
+        refresh_btn.clicked.connect(self.refresh_tasks)
+        button_layout.addWidget(refresh_btn)
+
+        stop_all_btn = QPushButton("⏹️ 停止所有")
+        stop_all_btn.setStyleSheet("background-color: #dc3545; color: white;")
+        stop_all_btn.clicked.connect(self.stop_all_tasks)
+        button_layout.addWidget(stop_all_btn)
+
+        close_btn = QPushButton("❌ 关闭")
+        close_btn.clicked.connect(self.close)
+        button_layout.addWidget(close_btn)
+
+        layout.addLayout(button_layout)
+
+    def refresh_tasks(self):
+        """刷新任务列表"""
+        result = self.api_client.get_all_tasks()
+        if result is None:
+            self.stats_label.setText("❌ 无法获取任务列表，请检查服务是否运行")
+            return
+
+        tasks = result.get("tasks", [])
+        total = result.get("total", 0)
+        running = result.get("running", 0)
+
+        # 更新统计
+        self.stats_label.setText(f"📊 总任务: {total} | 🟢 运行中: {running}")
+
+        # 更新表格
+        self.task_table.setRowCount(len(tasks))
+
+        for i, task in enumerate(tasks):
+            # 任务ID
+            task_id_item = QTableWidgetItem(task.get("task_id", ""))
+            self.task_table.setItem(i, 0, task_id_item)
+
+            # 订单号
+            order_item = QTableWidgetItem(task.get("order_number", ""))
+            self.task_table.setItem(i, 1, order_item)
+
+            # 状态
+            status = task.get("status", "")
+            status_item = QTableWidgetItem(status)
+            # 根据状态设置颜色
+            if status in ["running", "pending"]:
+                status_item.setForeground(QBrush(QColor("#28a745")))  # 绿色
+            elif status in ["failed", "cancelled"]:
+                status_item.setForeground(QBrush(QColor("#dc3545")))  # 红色
+            elif status == "completed":
+                status_item.setForeground(QBrush(QColor("#007bff")))  # 蓝色
+            self.task_table.setItem(i, 2, status_item)
+
+            # 开始时间
+            start_time = task.get("start_time", 0)
+            if start_time:
+                from datetime import datetime
+                time_str = datetime.fromtimestamp(start_time).strftime("%H:%M:%S")
+            else:
+                time_str = "-"
+            time_item = QTableWidgetItem(time_str)
+            self.task_table.setItem(i, 3, time_item)
+
+            # 操作按钮
+            if status in ["running", "pending", "stopping"]:
+                stop_btn = QPushButton("⏹️ 停止")
+                stop_btn.setStyleSheet("background-color: #dc3545; color: white; padding: 2px 8px;")
+                stop_btn.clicked.connect(lambda checked, tid=task.get("task_id"): self.stop_task(tid))
+                self.task_table.setCellWidget(i, 4, stop_btn)
+            else:
+                status_text = QTableWidgetItem("已完成" if status == "completed" else status)
+                self.task_table.setItem(i, 4, status_text)
+
+    def stop_task(self, task_id: str):
+        """停止指定任务"""
+        reply = QMessageBox.question(
+            self, "确认",
+            f"确定要停止任务 {task_id} 吗？",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No
+        )
+        if reply == QMessageBox.Yes:
+            result = self.api_client.stop_task(task_id)
+            if result:
+                QMessageBox.information(self, "成功", f"✅ 任务 {task_id} 已停止")
+                self.refresh_tasks()
+            else:
+                QMessageBox.warning(self, "失败", f"❌ 无法停止任务 {task_id}")
+
+    def stop_all_tasks(self):
+        """停止所有任务"""
+        reply = QMessageBox.question(
+            self, "确认",
+            "确定要停止所有正在运行的任务吗？",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No
+        )
+        if reply == QMessageBox.Yes:
+            result = self.api_client.get_all_tasks()
+            if result:
+                tasks = result.get("tasks", [])
+                stopped_count = 0
+                for task in tasks:
+                    if task.get("status") in ["running", "pending"]:
+                        self.api_client.stop_task(task.get("task_id"))
+                        stopped_count += 1
+                QMessageBox.information(self, "完成", f"✅ 已停止 {stopped_count} 个任务")
+                self.refresh_tasks()
+
+    def closeEvent(self, event):
+        """关闭事件"""
+        self.refresh_timer.stop()
+        event.accept()
+
+
+class OAConfigDialog(QDialog):
+    """OA登录配置对话框"""
+
+    def __init__(self, config_manager: ConfigManager, parent=None):
+        super().__init__(parent)
+        self.config_manager = config_manager
+        self.setWindowTitle("OA登录配置")
+        self.setMinimumWidth(500)
+        self.setMinimumHeight(280)
+        self.setup_ui()
+        self.load_current_config()
+
+    def setup_ui(self):
+        """设置界面布局"""
+        layout = QVBoxLayout(self)
+        layout.setSpacing(15)
+        layout.setContentsMargins(20, 20, 20, 20)
+
+        # 说明文字
+        description = QLabel(
+            "<b>配置OA系统登录信息</b><br><br>"
+            "设置OA系统的登录地址、用户名和密码。"
+        )
+        description.setTextFormat(Qt.TextFormat.RichText)
+        description.setStyleSheet("color: #333; font-size: 12px; padding: 5px;")
+        layout.addWidget(description)
+
+        # 表单布局
+        form_layout = QGridLayout()
+        form_layout.setSpacing(15)
+
+        # 登录地址
+        form_layout.addWidget(QLabel("登录地址:"), 0, 0)
+        self.login_url_input = QLineEdit()
+        self.login_url_input.setPlaceholderText("http://oa.example.com/seeyon/main.do?method=main")
+        self.login_url_input.setMinimumWidth(350)
+        form_layout.addWidget(self.login_url_input, 0, 1)
+
+        login_url_hint = QLabel("OA系统登录页面URL")
+        login_url_hint.setStyleSheet("color: #666; font-size: 10px;")
+        form_layout.addWidget(login_url_hint, 0, 2)
+
+        # 用户名
+        form_layout.addWidget(QLabel("用户名:"), 1, 0)
+        self.username_input = QLineEdit()
+        self.username_input.setPlaceholderText("请输入OA用户名")
+        form_layout.addWidget(self.username_input, 1, 1)
+
+        username_hint = QLabel("OA系统用户名")
+        username_hint.setStyleSheet("color: #666; font-size: 10px;")
+        form_layout.addWidget(username_hint, 1, 2)
+
+        # 密码
+        form_layout.addWidget(QLabel("密码:"), 2, 0)
+        self.password_input = QLineEdit()
+        self.password_input.setPlaceholderText("请输入OA密码")
+        self.password_input.setEchoMode(QLineEdit.EchoMode.Password)
+        form_layout.addWidget(self.password_input, 2, 1)
+
+        # 显示密码复选框
+        self.show_password_checkbox = QCheckBox("显示密码")
+        self.show_password_checkbox.stateChanged.connect(self.toggle_password_visibility)
+        form_layout.addWidget(self.show_password_checkbox, 2, 2)
+
+        layout.addLayout(form_layout)
+
+        # 添加说明文本
+        hint = QLabel(
+            "💡 提示：这些信息用于爬虫自动登录OA系统抓取订单数据<br>"
+            "密码将以明文形式保存在配置文件中，请妥善保管配置文件"
+        )
+        hint.setTextFormat(Qt.TextFormat.RichText)
+        hint.setStyleSheet("color: #666; font-size: 11px; padding: 10px; background-color: #f5f5f5; border-radius: 5px;")
+        layout.addWidget(hint)
+
+        # 添加按钮
+        button_layout = QHBoxLayout()
+        button_layout.addStretch()
+
+        save_button = QPushButton("💾 保存")
+        save_button.setMinimumWidth(100)
+        save_button.clicked.connect(self.save_config)
+        button_layout.addWidget(save_button)
+
+        cancel_button = QPushButton("❌ 取消")
+        cancel_button.setMinimumWidth(100)
+        cancel_button.clicked.connect(self.reject)
+        button_layout.addWidget(cancel_button)
+
+        layout.addLayout(button_layout)
+
+    def toggle_password_visibility(self, state):
+        """切换密码可见性"""
+        if state == Qt.CheckState.Checked.value:
+            self.password_input.setEchoMode(QLineEdit.EchoMode.Normal)
+        else:
+            self.password_input.setEchoMode(QLineEdit.EchoMode.Password)
+
+    def load_current_config(self):
+        """加载当前配置"""
+        login_url = self.config_manager.get_oa_login_url()
+        username = self.config_manager.get_oa_username()
+        password = self.config_manager.get_oa_password()
+
+        self.login_url_input.setText(login_url)
+        self.username_input.setText(username)
+        self.password_input.setText(password)
+
+    def save_config(self):
+        """保存配置"""
+        login_url = self.login_url_input.text().strip()
+        username = self.username_input.text().strip()
+        password = self.password_input.text().strip()
+
+        # 验证输入
+        if not login_url:
+            QMessageBox.warning(self, "警告", "登录地址不能为空！")
+            return
+        if not username:
+            QMessageBox.warning(self, "警告", "用户名不能为空！")
+            return
+        if not password:
+            QMessageBox.warning(self, "警告", "密码不能为空！")
+            return
+
+        if self.config_manager.save_oa_config(login_url, username, password):
+            QMessageBox.information(self, "成功", "✅ OA配置已保存！")
+            self.accept()
+        else:
+            QMessageBox.critical(self, "错误", "❌ 保存配置失败！")
 
 
 class PromptEditorDialog(QDialog):
@@ -1063,96 +1695,144 @@ class VerificationResultDialog(QDialog):
         self.setMinimumSize(950, 650)  # 增加宽度以容纳4列，增加高度以显示更多内容
         self.setup_ui()
     
+    def is_dark_theme(self):
+        """检测当前是否为深色主题"""
+        # 通过检查应用程序调色板来判断主题
+        app = QApplication.instance()
+        if app:
+            # 获取窗口背景色的亮度
+            bg_color = app.palette().color(QPalette.ColorRole.Window)
+            # 如果背景色较暗，认为是深色主题
+            return bg_color.lightness() < 128
+        return False
+
     def setup_ui(self):
         """设置UI"""
         layout = QVBoxLayout(self)
-        
+
+        # 检测当前主题
+        is_dark = self.is_dark_theme()
+
+        # 根据主题设置颜色
+        if is_dark:
+            text_color = "#ffffff"
+            bg_color = "#3d3d3d"
+            header_bg = "#4d4d4d"
+            grid_color = "#666666"
+            alt_row_color = "#454545"
+            stats_bg = "#4d4d4d"
+        else:
+            text_color = "#000000"
+            bg_color = "#ffffff"
+            header_bg = "#f0f0f0"
+            grid_color = "#d0d0d0"
+            alt_row_color = "#f5f5f5"
+            stats_bg = "#f8f9fa"
+
         # 标题区域
         title_widget = QWidget()
         title_layout = QHBoxLayout(title_widget)
         title_layout.setContentsMargins(10, 10, 10, 10)
-        
-        # 根据结论显示不同的图标和颜色
+
+        # 根据结论显示不同的图标和颜色（适配深浅主题）
         conclusion_lower = self.conclusion.lower()
         if any(kw in conclusion_lower for kw in ["通过", "成功", "匹配", "正确", "ok", "pass"]):
             icon = "✅"
-            color = "#28a745"
-            bg_color = "#d4edda"
+            title_color = "#28a745" if not is_dark else "#4ade80"
+            title_bg = "#d4edda" if not is_dark else "#1a472a"
         elif any(kw in conclusion_lower for kw in ["失败", "错误", "不匹配", "异常", "fail", "error"]):
             icon = "❌"
-            color = "#dc3545"
-            bg_color = "#f8d7da"
+            title_color = "#dc3545" if not is_dark else "#f87171"
+            title_bg = "#f8d7da" if not is_dark else "#7f1d1d"
         else:
             icon = "⚠️"
-            color = "#856404"
-            bg_color = "#fff3cd"
-        
+            title_color = "#856404" if not is_dark else "#fbbf24"
+            title_bg = "#fff3cd" if not is_dark else "#713f12"
+
         title_label = QLabel(f"{icon} {self.conclusion}")
         title_font = QFont()
         title_font.setPointSize(16)
         title_font.setBold(True)
         title_label.setFont(title_font)
-        title_label.setStyleSheet(f"color: {color}; padding: 10px; background-color: {bg_color}; border-radius: 5px;")
+        title_label.setStyleSheet(f"color: {title_color}; padding: 10px; background-color: {title_bg}; border-radius: 5px;")
         title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title_layout.addWidget(title_label)
-        
+
         layout.addWidget(title_widget)
-        
+
         # 创建表格（4列：检查项、订单值、配置值、差异说明）
         self.table = QTableWidget()
         self.table.setColumnCount(4)
         self.table.setHorizontalHeaderLabels(["检查项", "订单值", "配置值", "差异说明"])
-        
+
         # 设置表格样式 - 紧凑模式
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)  # 检查项列自适应
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)  # 订单值列可调整
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)  # 配置值列可调整
-        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)  # 差异说明列拉伸
-        
-        # 设置初始列宽 - 优化布局以支持换行
-        self.table.setColumnWidth(1, 280)  # 订单值列（增加宽度以减少换行）
-        self.table.setColumnWidth(2, 180)  # 配置值列
-        
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+
+        # 设置初始列宽
+        self.table.setColumnWidth(1, 280)
+        self.table.setColumnWidth(2, 180)
+
         # 紧凑样式设置
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.table.setWordWrap(True)  # 启用自动换行
-        self.table.verticalHeader().setVisible(False)  # 隐藏行号
-        self.table.verticalHeader().setDefaultSectionSize(30)  # 设置默认行高为更紧凑
-        self.table.setTextElideMode(Qt.TextElideMode.ElideNone)  # 不省略文本，完整显示
-        
-        # 设置表格字体为更小的字体以提高信息密度
-        table_font = QFont("Microsoft YaHei", 9)
+        self.table.setWordWrap(True)
+        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(30)
+        self.table.setTextElideMode(Qt.TextElideMode.ElideNone)
+
+        # 设置表格字体 - 更大更粗
+        table_font = QFont("Microsoft YaHei", 11)
+        table_font.setBold(True)
         self.table.setFont(table_font)
-        
-        # 设置表格样式表 - 减少内边距，优化换行显示
-        self.table.setStyleSheet("""
-            QTableWidget {
-                gridline-color: #d0d0d0;
-            }
-            QTableWidget::item {
+
+        # 设置表格样式表 - 支持深浅色主题
+        # 注意：不在样式表中设置文字颜色，以便单元格可以单独设置颜色
+        self.table.setStyleSheet(f"""
+            QTableWidget {{
+                gridline-color: {grid_color};
+                background-color: {bg_color};
+                alternate-background-color: {alt_row_color};
+                font-family: "Microsoft YaHei";
+                font-size: 11pt;
+                font-weight: bold;
+            }}
+            QTableWidget::item {{
                 padding: 3px 5px;
                 line-height: 1.3;
-            }
-            QHeaderView::section {
-                background-color: #f0f0f0;
-                padding: 5px;
-                border: 1px solid #d0d0d0;
+                background-color: transparent;
                 font-weight: bold;
-                font-size: 9pt;
-            }
+            }}
+            QTableWidget::item:selected {{
+                background-color: #0078d4;
+                color: #ffffff;
+                font-weight: bold;
+            }}
+            QTableWidget::item:alternate {{
+                background-color: {alt_row_color};
+            }}
+            QHeaderView::section {{
+                background-color: {header_bg};
+                color: {text_color};
+                padding: 5px;
+                border: 1px solid {grid_color};
+                font-weight: bold;
+                font-size: 11pt;
+            }}
         """)
-        
+
         # 填充表格数据
         self.populate_table()
-        
+
         layout.addWidget(self.table)
-        
+
         # 统计信息
         stats_label = QLabel(self.get_statistics())
-        stats_label.setStyleSheet("padding: 10px; background-color: #f8f9fa; border-radius: 5px; font-size: 12px;")
+        stats_label.setStyleSheet(f"padding: 10px; background-color: {stats_bg}; border-radius: 5px; font-size: 12px; color: {text_color};")
         layout.addWidget(stats_label)
         
         # 按钮区域
@@ -1245,9 +1925,7 @@ class VerificationResultDialog(QDialog):
         for i, row in enumerate(rows):
             # 检查项（第一列）
             item_widget = QTableWidgetItem(row["item"])
-            item_font = QFont("Microsoft YaHei", 9, QFont.Weight.Bold)
-            item_widget.setFont(item_font)
-            item_widget.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            item_widget.setTextAlignment(Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter)
             self.table.setItem(i, 0, item_widget)
             
             # 订单值（第二列）- 优化长文本显示
@@ -1258,37 +1936,32 @@ class VerificationResultDialog(QDialog):
                 order_text = self.smart_wrap_text(order_text, 45)
             
             order_widget = QTableWidgetItem(order_text)
-            order_widget.setFont(QFont("Microsoft YaHei", 8))
-            order_widget.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            order_widget.setTextAlignment(Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter)
             self.table.setItem(i, 1, order_widget)
             
             # 配置值（第三列）
             config_widget = QTableWidgetItem(row["config"])
-            config_widget.setFont(QFont("Microsoft YaHei", 8))
-            config_widget.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            config_widget.setTextAlignment(Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter)
             self.table.setItem(i, 2, config_widget)
             
-            # 差异说明（第四列）
-            diff_widget = QTableWidgetItem(row["diff"])
-            diff_widget.setFont(QFont("Microsoft YaHei", 8))
-            diff_widget.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-            self.table.setItem(i, 3, diff_widget)
-            
-            # 根据匹配状态设置行颜色
+            # 根据匹配状态设置文字颜色（绿色=匹配，红色=不匹配）
             if row["match"]:
-                # 匹配 - 浅绿色背景
-                bg_color = QColor(212, 237, 218)  # #d4edda
-                text_color = QColor(21, 87, 36)   # #155724
+                # 匹配 - 绿色文字
+                text_color = QColor(40, 167, 69)   # #28a745
             else:
-                # 不匹配 - 浅红色背景
-                bg_color = QColor(248, 215, 218)  # #f8d7da
-                text_color = QColor(114, 28, 36)  # #721c24
-            
-            # 应用颜色到所有列
-            for col in range(4):
+                # 不匹配 - 红色文字
+                text_color = QColor(220, 53, 69)   # #dc3545
+
+            # 差异说明（第四列）- 先设置颜色再添加到表格
+            diff_widget = QTableWidgetItem(row["diff"])
+            diff_widget.setTextAlignment(Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter)
+            diff_widget.setForeground(QBrush(text_color))
+            self.table.setItem(i, 3, diff_widget)
+
+            # 应用文字颜色到前三列
+            for col in range(3):
                 item = self.table.item(i, col)
                 if item:
-                    item.setBackground(QBrush(bg_color))
                     item.setForeground(QBrush(text_color))
         
         # 自动调整行高以适应内容（支持多行文本）
@@ -1469,12 +2142,13 @@ class StepFlowWidget(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setMinimumHeight(70)
-        self.setMaximumHeight(70)
+        self.setMinimumHeight(80)
+        self.setMaximumHeight(80)
         self.steps = {
-            1: {"name": "分析HTML", "status": self.STATUS_PENDING},
-            2: {"name": "分析配置", "status": self.STATUS_PENDING},
-            3: {"name": "智能比对", "status": self.STATUS_PENDING}
+            1: {"name": "爬虫抓取", "status": self.STATUS_PENDING},
+            2: {"name": "分析HTML", "status": self.STATUS_PENDING},
+            3: {"name": "分析配置", "status": self.STATUS_PENDING},
+            4: {"name": "智能比对", "status": self.STATUS_PENDING}
         }
 
     def set_step_status(self, step: int, status: str, is_cached: bool = False, model_name: str = ""):
@@ -1506,19 +2180,20 @@ class StepFlowWidget(QWidget):
         width = self.width()
         height = self.height()
 
-        # 紧凑布局参数
-        step_width = 150
+        # 紧凑布局参数 - 4个步骤
+        step_width = 130
         step_height = 50
-        spacing = 50  # 箭头区域
-        total_width = 3 * step_width + 2 * spacing
+        spacing = 40  # 箭头区域
+        num_steps = 4
+        total_width = num_steps * step_width + (num_steps - 1) * spacing
         start_x = (width - total_width) / 2
         y = (height - step_height) / 2
 
         # 先绘制连接箭头（在步骤下方）
-        self._draw_connections(painter, start_x, y, step_width, step_height, spacing)
+        self._draw_connections(painter, start_x, y, step_width, step_height, spacing, num_steps)
 
-        # 绘制三个步骤
-        for i in range(1, 4):
+        # 绘制四个步骤
+        for i in range(1, num_steps + 1):
             x = start_x + (i - 1) * (step_width + spacing)
             self._draw_step_card(painter, x, y, step_width, step_height, i)
 
@@ -1671,33 +2346,27 @@ class StepFlowWidget(QWidget):
             icon_rect = QRectF(x + width - 25, y + 5, 20, 20)
             painter.drawText(icon_rect, Qt.AlignmentFlag.AlignCenter, icon)
 
-    def _draw_connections(self, painter, start_x, y, step_width, step_height, spacing):
+    def _draw_connections(self, painter, start_x, y, step_width, step_height, spacing, num_steps=4):
         """绘制步骤之间的连接箭头 - 简洁风格"""
         from PySide6.QtGui import QPen, QColor, QPolygonF
         from PySide6.QtCore import QPointF
 
         line_y = y + step_height / 2
 
-        # 箭头1
-        x1 = start_x + step_width + 5
-        x2 = start_x + step_width + spacing - 5
-        self._draw_arrow(painter, x1, line_y, x2, line_y, 1)
-
-        # 箭头2
-        x1 = start_x + step_width + spacing + step_width + 5
-        x2 = start_x + 2 * step_width + 2 * spacing - 5
-        self._draw_arrow(painter, x1, line_y, x2, line_y, 2)
+        # 绘制 num_steps-1 个箭头
+        for i in range(1, num_steps):
+            x1 = start_x + i * step_width + (i - 1) * spacing + 5
+            x2 = start_x + i * (step_width + spacing) - 5
+            self._draw_arrow(painter, x1, line_y, x2, line_y, i)
 
     def _draw_arrow(self, painter, x1, y1, x2, y2, arrow_num):
         """绘制单个箭头 - 简洁风格"""
         from PySide6.QtGui import QPen, QColor, QPolygonF
         from PySide6.QtCore import QPointF
 
-        # 判断是否激活
+        # 判断是否激活 - 当前步骤成功则箭头激活
         is_active = False
-        if arrow_num == 1 and self.steps[1]["status"] == self.STATUS_SUCCESS:
-            is_active = True
-        elif arrow_num == 2 and self.steps[2]["status"] == self.STATUS_SUCCESS:
+        if arrow_num in self.steps and self.steps[arrow_num]["status"] == self.STATUS_SUCCESS:
             is_active = True
 
         # 颜色
@@ -1767,6 +2436,12 @@ class MainWindow(QMainWindow):
             self.init_ui()
             self.init_zhipu_ai()
 
+            # 初始化服务端进程变量
+            self.server_process = None
+
+            # 尝试自动启动服务端（如果配置了）
+            self.try_auto_start_server()
+
             # 设置定时器，每5分钟检查一次服务器连接状态（优化：30秒太频繁会导致卡顿）
             self.server_check_timer = QTimer()
             self.server_check_timer.timeout.connect(self.check_server_connection_async)
@@ -1835,10 +2510,10 @@ class MainWindow(QMainWindow):
         flow_status_layout.setContentsMargins(0, 0, 0, 0)
         flow_status_layout.setSpacing(15)
 
-        # 三步核查流程图
+        # 四步核查流程图（增加爬虫步骤）
         self.step_flow_widget = StepFlowWidget()
-        self.step_flow_widget.setMinimumHeight(70)
-        self.step_flow_widget.setMaximumHeight(70)
+        self.step_flow_widget.setMinimumHeight(80)
+        self.step_flow_widget.setMaximumHeight(80)
         flow_status_layout.addWidget(self.step_flow_widget, 2)
 
         # 总体结论显示区域（醒目的大图标）
@@ -1953,18 +2628,22 @@ class MainWindow(QMainWindow):
         toolbar.setMovable(False)
         toolbar.setIconSize(QSize(24, 24))
         self.addToolBar(toolbar)
-        
+
+        # 添加停止爬虫服务按钮
+        self.toolbar_stop_server_action = QAction("🛑 停止服务", self)
+        self.toolbar_stop_server_action.setToolTip("停止爬虫服务端进程")
+        self.toolbar_stop_server_action.triggered.connect(self.stop_server_from_toolbar)
+        toolbar.addAction(self.toolbar_stop_server_action)
+
+        # 添加分隔符
+        toolbar.addSeparator()
+
         # 添加主题切换按钮
         self.theme_action = QAction(self)
         self.update_theme_button_icon()
         self.theme_action.setToolTip("切换主题")
         self.theme_action.triggered.connect(self.toggle_theme)
         toolbar.addAction(self.theme_action)
-        
-        # 添加分隔符
-        toolbar.addSeparator()
-        
-        # 可以在这里添加其他工具栏按钮
     
     def update_theme_button_icon(self):
         """更新主题按钮图标"""
@@ -2012,6 +2691,25 @@ class MainWindow(QMainWindow):
 
         # 工具菜单
         tools_menu = menubar.addMenu("🔧 工具")
+
+        # 服务端配置
+        server_config_action = tools_menu.addAction("🖥️ 服务端配置")
+        server_config_action.setShortcut("Ctrl+S")
+        server_config_action.triggered.connect(self.open_server_config)
+
+        # OA配置
+        oa_config_action = tools_menu.addAction("🔑 OA登录配置")
+        oa_config_action.setShortcut("Ctrl+O")
+        oa_config_action.triggered.connect(self.open_oa_config)
+
+        tools_menu.addSeparator()
+
+        # 爬虫任务管理
+        task_manager_action = tools_menu.addAction("🕷️ 爬虫任务管理")
+        task_manager_action.setShortcut("Ctrl+T")
+        task_manager_action.triggered.connect(self.open_crawler_task_manager)
+
+        tools_menu.addSeparator()
 
         # 模型配置管理 (新功能)
         model_manager_action = tools_menu.addAction("🔧 模型配置管理")
@@ -2078,6 +2776,254 @@ class MainWindow(QMainWindow):
             # AI 模型配置已更新，重新初始化 ZhipuAI 以使用新的配置
             self.init_zhipu_ai()
             self.append_log("✅ AI 模型配置已更新并重新加载")
+
+    def open_server_config(self):
+        """打开服务端配置对话框"""
+        dialog = ServerConfigDialog(self.config_manager, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            # 服务端配置已更新，更新 API 客户端
+            self.api_client = APIClient(self.config_manager.get_server_base_url())
+            self.append_log("✅ 服务端配置已更新")
+            # 更新状态栏显示
+            self.config_info_label.setText(
+                f"📡 {self.config_manager.get_server_base_url()} | "
+                f"🤖 {self.config_manager.get_zhipu_model()} | "
+                f"🔑 OA: 已加载"
+            )
+            # 立即检查一次服务器连接
+            self.check_server_connection_async()
+
+    def open_oa_config(self):
+        """打开OA登录配置对话框"""
+        dialog = OAConfigDialog(self.config_manager, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.append_log("✅ OA登录配置已更新")
+
+    def open_crawler_task_manager(self):
+        """打开爬虫任务管理对话框"""
+        dialog = CrawlerTaskManagerDialog(self.api_client, self)
+        dialog.exec()
+
+    def show_product_selection_dialog(self, order_info: dict):
+        """显示产品信息选择对话框 - 从订单信息中提取产品序号和名称供用户选择"""
+        # 从订单信息中分别提取序号和名称候选
+        serial_candidates = {}  # 序号候选
+        name_candidates = {}    # 名称候选
+
+        # 查找产品序号/序列号相关字段
+        serial_keywords = ['序号', '序列号', '产品序号', 'SN', '编号', '产品编号']
+        for key, value in order_info.items():
+            for keyword in serial_keywords:
+                if keyword in key and value:
+                    serial_candidates[key] = value
+                    break
+
+        # 查找产品名称相关字段
+        name_keywords = ['产品名称', '名称', '物料名称', '设备名称']
+        for key, value in order_info.items():
+            for keyword in name_keywords:
+                if keyword in key and value:
+                    name_candidates[key] = value
+                    break
+
+        # 记录日志帮助调试
+        self.append_log(f"🔍 提取到 {len(serial_candidates)} 个序号候选: {list(serial_candidates.keys())}")
+        self.append_log(f"🔍 提取到 {len(name_candidates)} 个名称候选: {list(name_candidates.keys())}")
+
+        # 如果没有找到任何候选，显示所有可用字段供用户选择
+        if not serial_candidates and not name_candidates:
+            self.append_log("⚠️ 未在订单信息中找到产品序号或名称字段，显示所有可用字段")
+            # 使用所有非空字段作为候选
+            for key, value in order_info.items():
+                if value and len(str(value)) < 100:  # 过滤掉太长的值（如HTML内容）
+                    # 智能分类：如果包含数字可能是序号，否则可能是名称
+                    if any(char.isdigit() for char in str(value)):
+                        serial_candidates[key] = value
+                    else:
+                        name_candidates[key] = value
+
+        # 创建选择对话框
+        dialog = QDialog(self)
+        dialog.setWindowTitle("📦 选择产品信息")
+        dialog.setMinimumWidth(600)
+        dialog.setMinimumHeight(400)
+
+        layout = QVBoxLayout(dialog)
+        layout.setSpacing(15)
+        layout.setContentsMargins(20, 20, 20, 20)
+
+        # 说明文字
+        desc_label = QLabel("从订单信息中提取到以下字段，请选择或编辑要填充的内容：")
+        desc_label.setStyleSheet("font-size: 13px; color: #333; font-weight: bold;")
+        desc_label.setWordWrap(True)
+        layout.addWidget(desc_label)
+
+        # 产品序号选择区域
+        serial_group = QGroupBox(f"产品序号 ({len(serial_candidates)}个候选)")
+        serial_layout = QVBoxLayout()
+
+        self.serial_combo = QComboBox()
+        self.serial_combo.setEditable(True)
+        self.serial_combo.setMinimumHeight(35)
+
+        # 添加提取的候选值
+        for key, value in serial_candidates.items():
+            display_text = f"{key}: {value}"
+            self.serial_combo.addItem(display_text, value)
+
+        # 如果没有候选，显示提示
+        if self.serial_combo.count() == 0:
+            self.serial_combo.addItem("未检测到产品序号", "")
+        else:
+            # 默认选中第一个
+            self.serial_combo.setCurrentIndex(0)
+
+        serial_layout.addWidget(self.serial_combo)
+
+        # 复制按钮
+        serial_copy_btn = QPushButton("📋 复制序号到剪贴板")
+        serial_copy_btn.clicked.connect(lambda: self.copy_to_clipboard(self.get_combo_value(self.serial_combo)))
+        serial_layout.addWidget(serial_copy_btn)
+
+        serial_group.setLayout(serial_layout)
+        layout.addWidget(serial_group)
+
+        # 产品名称选择区域
+        name_group = QGroupBox(f"产品名称 ({len(name_candidates)}个候选)")
+        name_layout = QVBoxLayout()
+
+        self.name_combo = QComboBox()
+        self.name_combo.setEditable(True)
+        self.name_combo.setMinimumHeight(35)
+
+        # 添加提取的候选值
+        for key, value in name_candidates.items():
+            display_text = f"{key}: {value}"
+            self.name_combo.addItem(display_text, value)
+
+        # 如果没有候选，显示提示
+        if self.name_combo.count() == 0:
+            self.name_combo.addItem("未检测到产品名称", "")
+        else:
+            # 默认选中第一个
+            self.name_combo.setCurrentIndex(0)
+
+        name_layout.addWidget(self.name_combo)
+
+        # 复制按钮
+        name_copy_btn = QPushButton("📋 复制到剪贴板")
+        name_copy_btn.clicked.connect(lambda: self.copy_to_clipboard(self.name_combo.currentData() or self.name_combo.currentText().split(": ")[-1]))
+        name_layout.addWidget(name_copy_btn)
+
+        name_group.setLayout(name_layout)
+        layout.addWidget(name_group)
+
+        # 按钮区域
+        button_layout = QHBoxLayout()
+        button_layout.addStretch()
+
+        skip_btn = QPushButton("跳过")
+        skip_btn.clicked.connect(dialog.reject)
+        button_layout.addWidget(skip_btn)
+
+        fill_btn = QPushButton("✓ 填充到输入框")
+        fill_btn.setStyleSheet("background-color: #28a745; color: white; font-weight: bold;")
+        fill_btn.clicked.connect(dialog.accept)
+        button_layout.addWidget(fill_btn)
+
+        layout.addLayout(button_layout)
+
+        # 显示对话框
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            # 获取选中的值并填充到输入框
+            serial_value = self.get_combo_value(self.serial_combo)
+            name_value = self.get_combo_value(self.name_combo)
+
+            # 过滤掉提示文本
+            if serial_value and not serial_value.startswith("未检测到"):
+                self.product_serial.setText(str(serial_value))
+                self.append_log(f"✅ 已填充产品序号: {serial_value}")
+
+            if name_value and not name_value.startswith("未检测到"):
+                self.product_name.setText(str(name_value))
+                self.append_log(f"✅ 已填充产品名称: {name_value}")
+
+    def get_combo_value(self, combo: QComboBox) -> str:
+        """从QComboBox获取实际值（处理data或从文本解析）"""
+        data = combo.currentData()
+        if data:
+            return str(data)
+        # 如果没有data，从文本解析（格式: "字段名: 值"）
+        text = combo.currentText()
+        if ": " in text:
+            return text.split(": ", 1)[-1]
+        return text
+
+    def copy_to_clipboard(self, text: str):
+        """复制文本到剪贴板"""
+        if text:
+            clipboard = QApplication.clipboard()
+            clipboard.setText(text)
+            self.append_log(f"📋 已复制到剪贴板: {text}")
+
+    def stop_server_from_toolbar(self):
+        """从工具栏停止爬虫服务 - 同时停止所有任务和恢复GUI"""
+        reply = QMessageBox.question(
+            self, "确认",
+            "确定要停止爬虫服务端进程吗？\n\n这将停止所有正在进行的爬虫任务并恢复界面。",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No
+        )
+
+        if reply == QMessageBox.Yes:
+            self.append_log("🛑 用户请求停止爬虫服务...")
+
+            # 1. 停止核查线程
+            if self.verification_thread and self.verification_thread.isRunning():
+                self.verification_thread.stop()
+                self.verification_thread.wait(2000)
+                self.append_log("✅ 核查线程已停止")
+
+            # 2. 停止爬虫线程（这会调用服务端停止API）
+            if self.crawler_thread and self.crawler_thread.isRunning():
+                self.crawler_thread.stop()  # 调用stop方法，会通知服务端停止
+                self.crawler_thread.wait(3000)
+                if self.crawler_thread.isRunning():
+                    self.crawler_thread.terminate()
+                self.append_log("✅ 爬虫线程已停止")
+
+            # 3. 停止单步骤线程
+            if hasattr(self, 'single_step_thread') and self.single_step_thread and self.single_step_thread.isRunning():
+                self.single_step_thread.terminate()
+                self.single_step_thread.wait(2000)
+                self.append_log("✅ 单步骤线程已停止")
+
+            # 4. 停止服务端爬虫进程
+            if hasattr(self, 'server_process') and self.server_process and self.server_process.poll() is None:
+                self.append_log("🛑 正在停止爬虫服务进程...")
+                try:
+                    self.server_process.terminate()
+                    self.server_process.wait(timeout=3)
+                    self.append_log("✅ 爬虫服务进程已停止")
+                except Exception as e:
+                    self.append_log(f"⚠️ 停止爬虫服务进程时出错: {e}")
+                    try:
+                        self.server_process.kill()
+                        self.append_log("✅ 爬虫服务进程已被强制终止")
+                    except:
+                        pass
+
+            # 恢复按钮状态
+            self.set_stop_buttons_enabled(False)
+            self.verify_button.setEnabled(True)
+            self.crawl_button.setEnabled(True)
+            self.step1_button.setEnabled(True)
+            self.step2_button.setEnabled(True)
+            self.step3_button.setEnabled(True)
+            self.reset_button.setEnabled(True)
+            self.progress_bar.setVisible(False)
+            self.status_label.setText("爬虫服务已停止")
+            self.append_log("✅ 所有操作已停止，界面已恢复")
 
     def init_zhipu_ai(self):
         """初始化智普AI"""
@@ -2162,11 +3108,11 @@ class MainWindow(QMainWindow):
         return widget
 
     def create_config_input_widget(self) -> QWidget:
-        """创建配置输入区域和浏览器预览"""
+        """创建配置输入区域、浏览器预览和终端窗口"""
         widget = QWidget()
         layout = QVBoxLayout(widget)
 
-        # 创建标签页用于切换配置输入和浏览器预览
+        # 创建标签页用于切换配置输入、浏览器预览和终端
         right_tabs = QTabWidget()
 
         # 标签页1: 生产配置输入
@@ -2274,6 +3220,118 @@ class MainWindow(QMainWindow):
         thread = threading.Thread(target=check_in_background, daemon=True)
         thread.start()
 
+    def try_auto_start_server(self):
+        """尝试自动启动服务端"""
+        # 检查是否配置了自动启动
+        if not self.config_manager.get_auto_start_server():
+            logger.info("未配置自动启动服务端，跳过")
+            return
+
+        server_exe_path = self.config_manager.get_server_exe_path()
+        if not server_exe_path:
+            logger.warning("未配置服务端exe路径，无法自动启动")
+            return
+
+        # 获取程序所在目录（兼容打包后的 EXE 和 Python 脚本）
+        if getattr(sys, 'frozen', False):
+            # 打包后的 EXE，使用 EXE 所在目录
+            program_dir = os.path.dirname(sys.executable)
+        else:
+            # Python 脚本，使用脚本所在目录
+            program_dir = os.path.dirname(os.path.abspath(__file__))
+
+        # 构建服务端exe的完整路径
+        full_server_path = os.path.join(program_dir, server_exe_path)
+
+        # 如果路径不存在，尝试直接使用配置的路径（可能是绝对路径）
+        if not os.path.exists(full_server_path):
+            full_server_path = server_exe_path
+
+        if not os.path.exists(full_server_path):
+            logger.error(f"服务端exe不存在: {full_server_path}")
+            QMessageBox.warning(self, "警告", f"服务端程序不存在:\n{full_server_path}\n\n请检查配置文件中的 server_exe_path 设置。")
+            return
+
+        # 先检查服务端是否已经在运行
+        try:
+            if self.api_client.health_check():
+                logger.info("服务端已经在运行，无需重新启动")
+                self._update_server_status_ui(True)
+                return
+        except Exception:
+            pass  # 服务端未运行，继续启动
+
+        logger.info(f"正在启动服务端: {full_server_path}")
+        self.server_status_label.setText("🚀 启动服务中...")
+        self.server_status_label.setStyleSheet("font-size: 12px; padding: 2px 10px; color: orange; font-weight: bold;")
+
+        try:
+            # 启动服务端进程（捕获输出）
+            startupinfo = None
+            if sys.platform == 'win32':
+                startupinfo = subprocess.STARTUPINFO()
+                startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                startupinfo.wShowWindow = 0  # SW_HIDE
+
+            self.server_process = subprocess.Popen(
+                [full_server_path],
+                cwd=os.path.dirname(full_server_path),
+                startupinfo=startupinfo,
+                creationflags=subprocess.CREATE_NEW_CONSOLE if sys.platform == 'win32' else 0
+            )
+
+            logger.info(f"服务端进程已启动，PID: {self.server_process.pid}")
+
+            # 等待服务端启动（最多等待10秒）
+            QTimer.singleShot(2000, self._check_server_after_start)
+
+        except Exception as e:
+            logger.error(f"启动服务端失败: {e}")
+            self.server_status_label.setText("❌ 启动失败")
+            self.server_status_label.setStyleSheet("font-size: 12px; padding: 2px 10px; color: red; font-weight: bold;")
+            QMessageBox.warning(self, "警告", f"启动服务端失败:\n{str(e)}")
+
+    def _check_server_after_start(self):
+        """启动后检查服务端状态"""
+        max_retries = 8  # 最多检查8次，每次1秒
+        retry_count = getattr(self, '_server_start_retry_count', 0)
+
+        try:
+            if self.api_client.health_check():
+                logger.info("服务端启动成功")
+                self._update_server_status_ui(True)
+                self._server_start_retry_count = 0
+                return
+        except Exception:
+            pass
+
+        retry_count += 1
+        self._server_start_retry_count = retry_count
+
+        if retry_count < max_retries:
+            logger.info(f"等待服务端启动... ({retry_count}/{max_retries})")
+            self.server_status_label.setText(f"🚀 启动中({retry_count}/{max_retries})...")
+            QTimer.singleShot(1000, self._check_server_after_start)
+        else:
+            logger.error("服务端启动超时")
+            self.server_status_label.setText("⚠️ 启动超时")
+            self.server_status_label.setStyleSheet("font-size: 12px; padding: 2px 10px; color: orange; font-weight: bold;")
+            QMessageBox.warning(self, "警告", "服务端启动超时，请手动检查服务端状态。\n\n可能原因:\n1. 服务端启动较慢\n2. 服务端配置有误\n3. 端口被占用")
+
+    def stop_server(self):
+        """停止服务端进程"""
+        if self.server_process and self.server_process.poll() is None:
+            try:
+                self.server_process.terminate()
+                self.server_process.wait(timeout=5)
+                logger.info("服务端进程已停止")
+            except Exception as e:
+                logger.error(f"停止服务端进程失败: {e}")
+                try:
+                    self.server_process.kill()
+                except:
+                    pass
+
     def manual_check_server_connection(self):
         """手动检查服务器连接（用户点击按钮触发）"""
         self.server_status_label.setText("🔄 检查中...")
@@ -2307,6 +3365,25 @@ class MainWindow(QMainWindow):
         else:
             self.server_status_label.setText("❌ 连接失败")
             self.server_status_label.setStyleSheet("font-size: 12px; padding: 2px 10px; color: red; font-weight: bold;")
+
+    def closeEvent(self, event):
+        """窗口关闭事件"""
+        logger.info("应用程序正在关闭...")
+
+        # 停止服务端进程（如果是由本程序启动的）
+        if hasattr(self, 'server_process') and self.server_process:
+            reply = QMessageBox.question(
+                self, '确认',
+                '是否同时停止爬虫服务端？',
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No
+            )
+
+            if reply == QMessageBox.Yes:
+                self.stop_server()
+
+        # 接受关闭事件
+        event.accept()
 
     def on_order_number_changed(self, text):
         """订单号改变"""
@@ -2434,9 +3511,9 @@ class MainWindow(QMainWindow):
             self.order_html_content = None
 
         # 提取订单信息
+        extracted_info = {}
         if 'form_data' in cache_data:
             form_data = cache_data['form_data']
-            extracted_info = {}
             if 'fields' in form_data:
                 for field in form_data['fields']:
                     label = field.get('label', '')
@@ -2446,6 +3523,9 @@ class MainWindow(QMainWindow):
             self.order_info = extracted_info
             self.order_info_text.setPlainText(self.format_dict_to_string(extracted_info))
             self.append_log(f"✅ 从缓存加载订单信息: {len(extracted_info)} 个字段")
+
+            # 从缓存加载后也触发产品选择对话框
+            self.show_product_selection_dialog(extracted_info)
 
     def format_time(self, seconds: float) -> str:
         """格式化时间显示"""
@@ -2501,6 +3581,11 @@ class MainWindow(QMainWindow):
             if reply == QMessageBox.StandardButton.Yes:
                 # 使用缓存数据 - 记录时间
                 cache_start = time.time()
+
+                # 重置流程图并设置爬虫步骤为缓存成功状态
+                self.step_flow_widget.reset()
+                self.step_flow_widget.set_step_status(1, StepFlowWidget.STATUS_SUCCESS, is_cached=True)
+
                 self.load_cached_data(cache_data)
                 cache_end = time.time()
 
@@ -2524,6 +3609,10 @@ class MainWindow(QMainWindow):
         self.progress_bar.setVisible(True)
         self.progress_bar.setValue(0)
         self.status_label.setText("正在启动爬虫...")
+
+        # 重置流程图并设置爬虫步骤为运行中
+        self.step_flow_widget.reset()
+        self.step_flow_widget.set_step_status(1, StepFlowWidget.STATUS_RUNNING)
 
         # 记录开始时间
         self.crawl_start_time = time.time()
@@ -2562,6 +3651,12 @@ class MainWindow(QMainWindow):
         self.crawl_button.setEnabled(True)
         self.verify_button.setEnabled(True)
         self.progress_bar.setVisible(False)
+
+        # 更新流程图爬虫步骤状态
+        if success:
+            self.step_flow_widget.set_step_status(1, StepFlowWidget.STATUS_SUCCESS)
+        else:
+            self.step_flow_widget.set_step_status(1, StepFlowWidget.STATUS_ERROR)
 
         if success:
             self.crawler_result = result
@@ -2611,6 +3706,9 @@ class MainWindow(QMainWindow):
                 self.order_info = extracted_info
                 self.order_info_text.setPlainText(self.format_dict_to_string(extracted_info))
 
+                # 从订单信息中提取产品序号和名称，显示选择对话框
+                self.show_product_selection_dialog(extracted_info)
+
         else:
             QMessageBox.critical(self, "失败", f"❌ {message}")
 
@@ -2659,7 +3757,7 @@ class MainWindow(QMainWindow):
         # 禁用按钮
         self.verify_button.setEnabled(False)
         self.crawl_button.setEnabled(False)
-        self.stop_verify_button.setEnabled(True)  # 启用停止按钮
+        self.set_stop_buttons_enabled(True)  # 启用停止按钮
         self.reset_button.setEnabled(False)
         self.progress_bar.setVisible(True)
         self.progress_bar.setValue(0)
@@ -2695,27 +3793,63 @@ class MainWindow(QMainWindow):
         self.verification_thread.step_status_signal.connect(self.on_step_status_changed)
         self.verification_thread.start()
 
+    def set_stop_buttons_enabled(self, enabled: bool):
+        """统一设置停止按钮的启用/禁用状态"""
+        self.stop_verify_button.setEnabled(enabled)
+
     def on_stop_verify_button_clicked(self):
         """停止核查按钮点击"""
-        if self.verification_thread and self.verification_thread.isRunning():
-            reply = QMessageBox.question(self, "确认", "确定要停止核查吗？",
-                                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-            if reply == QMessageBox.StandardButton.Yes:
-                self.append_log("⚠️ 用户请求停止核查...")
+        reply = QMessageBox.question(self, "确认", "确定要停止当前操作吗？\n\n这将停止爬虫服务和所有正在进行的核查任务。",
+                                   QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        if reply == QMessageBox.StandardButton.Yes:
+            self.append_log("⚠️ 用户请求停止操作...")
+
+            # 1. 停止核查线程
+            if self.verification_thread and self.verification_thread.isRunning():
                 self.verification_thread.stop()
-                self.stop_verify_button.setEnabled(False)  # 禁用停止按钮
-                # 等待线程真正停止
-                self.verification_thread.wait(3000)  # 等待最多3秒
-                if self.verification_thread.isRunning():
-                    self.append_log("⚠️ 线程正在停止，请稍候...")
-                else:
-                    self.append_log("✅ 核查已停止")
-                    # 恢复按钮状态
-                    self.verify_button.setEnabled(True)
-                    self.crawl_button.setEnabled(True)
-                    self.reset_button.setEnabled(True)
-                    self.progress_bar.setVisible(False)
-                    self.status_label.setText("核查已停止")
+                self.verification_thread.wait(2000)
+                self.append_log("✅ 核查线程已停止")
+
+            # 2. 停止爬虫线程
+            if self.crawler_thread and self.crawler_thread.isRunning():
+                self.crawler_thread.stop()  # 调用stop方法，会通知服务端停止
+                self.crawler_thread.wait(3000)  # 等待线程自然结束
+                if self.crawler_thread.isRunning():
+                    self.crawler_thread.terminate()  # 如果还没结束，强制终止
+                self.append_log("✅ 爬虫线程已停止")
+
+            # 3. 停止单步骤线程
+            if hasattr(self, 'single_step_thread') and self.single_step_thread and self.single_step_thread.isRunning():
+                self.single_step_thread.terminate()
+                self.single_step_thread.wait(2000)
+                self.append_log("✅ 单步骤线程已停止")
+
+            # 4. 停止服务端爬虫进程（如果是由本程序启动的）
+            if hasattr(self, 'server_process') and self.server_process and self.server_process.poll() is None:
+                self.append_log("🛑 正在停止爬虫服务...")
+                try:
+                    self.server_process.terminate()
+                    self.server_process.wait(timeout=3)
+                    self.append_log("✅ 爬虫服务已停止")
+                except Exception as e:
+                    self.append_log(f"⚠️ 停止爬虫服务时出错: {e}")
+                    try:
+                        self.server_process.kill()
+                        self.append_log("✅ 爬虫服务已被强制终止")
+                    except:
+                        pass
+
+            # 恢复按钮状态
+            self.stop_verify_button.setEnabled(False)
+            self.verify_button.setEnabled(True)
+            self.crawl_button.setEnabled(True)
+            self.step1_button.setEnabled(True)
+            self.step2_button.setEnabled(True)
+            self.step3_button.setEnabled(True)
+            self.reset_button.setEnabled(True)
+            self.progress_bar.setVisible(False)
+            self.status_label.setText("操作已停止")
+            self.append_log("✅ 所有操作已停止")
 
     def on_step_status_changed(self, step_id: int, status: str, is_cached: bool, model_name: str = ""):
         """步骤状态改变回调"""
@@ -2740,40 +3874,225 @@ class MainWindow(QMainWindow):
         self.status_label.setText(status)
 
     def on_order_info_extracted(self, order_info: dict):
-        """订单信息提取完成"""
+        """订单信息提取完成（完整核查流程中使用）"""
         try:
+            # 注意：多产品选择现在在 on_step1_finished 中处理
+            # 这里只处理单产品或已选择产品的显示
+
+            # 移除内部字段
+            order_info.pop('_all_products', None)
+            order_info.pop('_multi_product_count', None)
+
             self.order_info = order_info
             # 强制按指定顺序排序（确保1-10的顺序）
             ORDER_INFO_ORDER = [
-                "1.序号", "2.产品名称", "3.产品硬件信息", "4.产品软件信息", 
-                "5.版本信息", "6.厂商代码", "7.芯片代码", "8.网省信息", 
+                "1.序号", "2.产品名称", "3.产品硬件信息", "4.产品软件信息",
+                "5.版本信息", "6.厂商代码", "7.芯片代码", "8.网省信息",
                 "9.是否南网订单", "10.备注"
             ]
-            
+
             # 创建有序数据（确保顺序）
             ordered_data = OrderedDict()
             for key in ORDER_INFO_ORDER:
                 if key in order_info:
                     ordered_data[key] = order_info[key]
-            
-            # 添加任何其他未在顺序列表中的字段
+
+            # 添加任何其他未在顺序列表中的字段（排除内部字段）
             for key in order_info.keys():
-                if key not in ordered_data:
+                if key not in ordered_data and not key.startswith('_'):
                     ordered_data[key] = order_info[key]
-            
+
             # 显示提取的订单信息（使用固定顺序）
             formatted = self.format_dict_to_string(
                 ordered_data,
                 order_keys=ORDER_INFO_ORDER if all(k in order_info for k in ORDER_INFO_ORDER) else None
             )
             self.order_info_text.setPlainText(formatted)
-            self.append_log(f"✅ 订单信息提取完成: {len(order_info)} 个字段")
+            self.append_log(f"✅ 订单信息提取完成: {len([k for k in order_info.keys() if not k.startswith('_')])} 个字段")
 
             # 状态更新现在由 on_step_status_changed 处理
         except Exception as e:
             self.append_log(f"⚠️ 显示订单信息失败: {e}")
             import traceback
             traceback.print_exc()
+
+    def _show_multi_product_dialog_and_update(self, all_products: list, order_info: dict):
+        """显示多产品选择对话框并更新订单信息（在主线程中执行）"""
+        try:
+            selected = self.show_multi_product_dialog(all_products)
+            if selected:
+                # 用户选择了特定产品，更新订单信息
+                order_info.update(selected)
+                self.order_info = order_info  # 更新self.order_info
+                self.append_log(f"✅ 用户选择了产品: {selected.get('产品名称', selected.get('2.产品名称', '未知'))}")
+
+                # 自动填充产品序号和名称到输入框
+                self._fill_product_inputs(selected)
+
+                # 刷新显示
+                self._refresh_order_info_display(order_info)
+        except Exception as e:
+            self.append_log(f"⚠️ 显示多产品选择对话框失败: {e}")
+            import traceback
+            traceback.print_exc()
+
+    def _fill_product_inputs(self, product: dict):
+        """根据选中的产品自动填充序号和名称到主界面输入框"""
+        try:
+            # 提取序号
+            serial = product.get('1.序号', product.get('序号', ''))
+            if serial and str(serial).strip():
+                self.product_serial.setText(str(serial).strip())
+                self.append_log(f"✅ 已自动填充产品序号: {serial}")
+
+            # 提取产品名称
+            name = product.get('2.产品名称', product.get('产品名称', ''))
+            if name and str(name).strip():
+                self.product_name.setText(str(name).strip())
+                self.append_log(f"✅ 已自动填充产品名称: {name}")
+        except Exception as e:
+            self.append_log(f"⚠️ 自动填充产品信息失败: {e}")
+
+    def _refresh_order_info_display(self, order_info: dict):
+        """刷新订单信息显示"""
+        try:
+            ORDER_INFO_ORDER = [
+                "1.序号", "2.产品名称", "3.产品硬件信息", "4.产品软件信息",
+                "5.版本信息", "6.厂商代码", "7.芯片代码", "8.网省信息",
+                "9.是否南网订单", "10.备注"
+            ]
+
+            ordered_data = OrderedDict()
+            for key in ORDER_INFO_ORDER:
+                if key in order_info:
+                    ordered_data[key] = order_info[key]
+
+            for key in order_info.keys():
+                if key not in ordered_data and not key.startswith('_'):
+                    ordered_data[key] = order_info[key]
+
+            formatted = self.format_dict_to_string(
+                ordered_data,
+                order_keys=ORDER_INFO_ORDER if all(k in order_info for k in ORDER_INFO_ORDER) else None
+            )
+            self.order_info_text.setPlainText(formatted)
+        except Exception as e:
+            self.append_log(f"⚠️ 刷新订单信息显示失败: {e}")
+
+    def show_multi_product_dialog(self, products: list) -> dict:
+        """显示多产品选择对话框"""
+        try:
+            self.append_log(f"🔍 [DEBUG] show_multi_product_dialog 被调用")
+            self.append_log(f"🔍 [DEBUG] products 类型: {type(products)}")
+            self.append_log(f"🔍 [DEBUG] products 长度: {len(products) if products else 0}")
+            
+            if not products or len(products) <= 1:
+                self.append_log("🔍 [DEBUG] 产品数量<=1，直接返回")
+                return products[0] if products else {}
+
+            self.append_log("🔍 [DEBUG] 准备创建 QDialog")
+            dialog = QDialog(self)
+            dialog.setWindowTitle(f"📦 选择产品 (共{len(products)}个)")
+            dialog.setMinimumWidth(600)
+            dialog.setMinimumHeight(400)
+
+            layout = QVBoxLayout(dialog)
+            layout.setSpacing(15)
+            layout.setContentsMargins(20, 20, 20, 20)
+
+            # 说明文字
+            desc_label = QLabel(f"订单包含 {len(products)} 个产品，请选择要核查的产品：")
+            desc_label.setStyleSheet("font-size: 13px; color: #333; font-weight: bold;")
+            desc_label.setWordWrap(True)
+            layout.addWidget(desc_label)
+
+            self.append_log("🔍 [DEBUG] 准备创建 QTableWidget")
+            # 产品列表表格
+            table = QTableWidget()
+            table.setColumnCount(4)
+            table.setHorizontalHeaderLabels(["序号", "产品名称", "硬件信息", "选择"])
+            table.setRowCount(len(products))
+            table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+            table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+
+            # 设置列宽
+            table.setColumnWidth(0, 120)
+            table.setColumnWidth(1, 200)
+            table.setColumnWidth(2, 200)
+            table.setColumnWidth(3, 60)
+
+            self.append_log("🔍 [DEBUG] 准备填充产品数据")
+            # 填充数据
+            for i, product in enumerate(products):
+                self.append_log(f"🔍 [DEBUG] 处理产品 {i+1}/{len(products)}")
+                # 序号
+                serial = str(product.get('序号', product.get('1.序号', 'N/A')))
+                item = QTableWidgetItem(serial)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                table.setItem(i, 0, item)
+
+                # 产品名称
+                name = str(product.get('产品名称', product.get('2.产品名称', 'N/A')))
+                item = QTableWidgetItem(name)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                table.setItem(i, 1, item)
+
+                # 硬件信息
+                hardware = str(product.get('产品硬件信息', product.get('3.产品硬件信息', 'N/A')))
+                if len(hardware) > 50:
+                    hardware = hardware[:50] + "..."
+                item = QTableWidgetItem(hardware)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                table.setItem(i, 2, item)
+
+                # 选择按钮
+                radio = QRadioButton()
+                radio.setProperty("product_index", i)
+                if i == 0:  # 默认选中第一个
+                    radio.setChecked(True)
+                table.setCellWidget(i, 3, radio)
+
+            layout.addWidget(table)
+
+            # 按钮区域
+            button_layout = QHBoxLayout()
+            button_layout.addStretch()
+
+            cancel_btn = QPushButton("取消")
+            cancel_btn.clicked.connect(dialog.reject)
+            button_layout.addWidget(cancel_btn)
+
+            ok_btn = QPushButton("✓ 确认选择")
+            ok_btn.setStyleSheet("background-color: #28a745; color: white; font-weight: bold;")
+            ok_btn.clicked.connect(dialog.accept)
+            button_layout.addWidget(ok_btn)
+
+            layout.addLayout(button_layout)
+
+            # 显示对话框
+            self.append_log("🔍 [DEBUG] 准备显示对话框 (dialog.exec)")
+            result = dialog.exec()
+            self.append_log(f"🔍 [DEBUG] 对话框返回结果: {result} (Accepted={QDialog.DialogCode.Accepted})")
+            
+            if result == QDialog.DialogCode.Accepted:
+                # 找到选中的产品
+                for i in range(table.rowCount()):
+                    radio = table.cellWidget(i, 3)
+                    if radio and radio.isChecked():
+                        self.append_log(f"🔍 [DEBUG] 用户选择了产品索引: {i}")
+                        return products[i]
+                self.append_log("🔍 [DEBUG] 未找到选中的产品，返回第一个")
+                return products[0] if products else {}
+            else:
+                # 用户取消，返回第一个产品
+                self.append_log("🔍 [DEBUG] 用户取消，返回第一个产品")
+                return products[0] if products else {}
+        except Exception as e:
+            self.append_log(f"❌ [ERROR] show_multi_product_dialog 异常: {e}")
+            import traceback
+            self.append_log(f"❌ [ERROR] 异常堆栈:\n{traceback.format_exc()}")
+            # 出错时返回第一个产品
+            return products[0] if products else {}
 
     def on_config_info_extracted(self, config_info: dict):
         """配置信息提取完成"""
@@ -2828,7 +4147,7 @@ class MainWindow(QMainWindow):
 
             self.verify_button.setEnabled(True)
             self.crawl_button.setEnabled(True)
-            self.stop_verify_button.setEnabled(False)  # 禁用停止按钮
+            self.set_stop_buttons_enabled(False)  # 禁用停止按钮
             self.reset_button.setEnabled(True)
             self.progress_bar.setVisible(False)
 
@@ -3248,6 +4567,14 @@ class MainWindow(QMainWindow):
         """步骤1完成回调"""
         try:
             import time
+            import traceback
+            
+            self.append_log("="*80)
+            self.append_log(f"🔍 [DEBUG] on_step1_finished 被调用")
+            self.append_log(f"🔍 [DEBUG] success: {success}")
+            self.append_log(f"🔍 [DEBUG] message: {message}")
+            self.append_log(f"🔍 [DEBUG] result 类型: {type(result)}")
+            
             # 恢复按钮状态
             self.step1_button.setEnabled(True)
             self.step2_button.setEnabled(True)
@@ -3259,27 +4586,62 @@ class MainWindow(QMainWindow):
             self.progress_bar.setVisible(False)
 
             if success and result:
+                # 调试日志
+                self.append_log(f"🔍 [DEBUG] result keys: {list(result.keys())}")
+
+                # 检查是否有多产品
+                if '_all_products' in result and '_multi_product_count' in result:
+                    multi_count = result['_multi_product_count']
+                    all_products = result['_all_products']
+                    self.append_log(f"⚠️ 检测到 {multi_count} 个产品，准备显示选择对话框")
+                    self.append_log(f"🔍 [DEBUG] all_products 类型: {type(all_products)}")
+                    self.append_log(f"🔍 [DEBUG] all_products 长度: {len(all_products)}")
+
+                    try:
+                        # 显示多产品选择对话框
+                        self.append_log("🔍 [DEBUG] 准备调用 show_multi_product_dialog")
+                        selected = self.show_multi_product_dialog(all_products)
+                        self.append_log(f"🔍 [DEBUG] show_multi_product_dialog 返回: {type(selected)}")
+                        
+                        if selected:
+                            # 用户选择了特定产品，更新结果
+                            result.update(selected)
+                            # 移除内部字段
+                            result.pop('_all_products', None)
+                            result.pop('_multi_product_count', None)
+                            self.append_log(f"✅ 用户选择了产品: {selected.get('产品名称', selected.get('2.产品名称', '未知'))}")
+                        
+                            # 自动填充产品序号和名称到输入框
+                            self._fill_product_inputs(selected)
+                    except Exception as e:
+                        self.append_log(f"❌ [ERROR] 多产品对话框异常: {e}")
+                        self.append_log(f"❌ [ERROR] 异常堆栈:\n{traceback.format_exc()}")
+                        raise
+
                 self.order_info = result
                 # 定义订单信息显示顺序
                 ORDER_INFO_ORDER = [
-                    "1.序号", "2.产品名称", "3.产品硬件信息", "4.产品软件信息", 
-                    "5.版本信息", "6.厂商代码", "7.芯片代码", "8.网省信息", 
+                    "1.序号", "2.产品名称", "3.产品硬件信息", "4.产品软件信息",
+                    "5.版本信息", "6.厂商代码", "7.芯片代码", "8.网省信息",
                     "9.是否南网订单", "10.备注"
                 ]
                 # 显示提取的订单信息
                 formatted = self.format_dict_to_string(result, order_keys=ORDER_INFO_ORDER)
                 self.order_info_text.setPlainText(formatted)
-                self.append_log(f"✅ 步骤1完成，提取到 {len(result)} 个字段")
+                self.append_log(f"✅ 步骤1完成，提取到 {len([k for k in result.keys() if not k.startswith('_')])} 个字段")
                 QMessageBox.information(self, "成功", "步骤1完成: 订单信息提取成功！")
             else:
                 self.append_log(f"❌ 步骤1失败: {message}")
                 QMessageBox.critical(self, "失败", f"步骤1失败: {message}")
 
             self.status_label.setText(message)
+            self.append_log("="*80)
         except Exception as e:
-            self.append_log(f"❌ 处理步骤1结果时发生错误: {e}")
+            self.append_log(f"❌ [FATAL] 处理步骤1结果时发生致命错误: {e}")
             import traceback
-            traceback.print_exc()
+            error_msg = traceback.format_exc()
+            self.append_log(f"❌ [FATAL] 异常堆栈:\n{error_msg}")
+            QMessageBox.critical(self, "错误", f"处理步骤1结果时发生错误:\n{str(e)}\n\n详情请查看日志")
 
     def on_step2_finished(self, success: bool, message: str, result: dict):
         """步骤2完成回调"""
@@ -3379,7 +4741,10 @@ class MainWindow(QMainWindow):
 
 def main():
     """主函数"""
+    print("[STARTUP] main() 开始执行")
+    print(f"[STARTUP] faulthandler enabled: {faulthandler.is_enabled()}")
     app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(True)  # 确保只在窗口关闭时退出
 
     # 加载配置以获取主题设置
     try:
