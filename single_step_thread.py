@@ -147,11 +147,9 @@ class SingleStep1Thread(QThread):
                 if result and not self.force_refresh:
                     self.log_signal.emit("🔍 [DEBUG] 准备保存缓存...")
                     self.cache.set(2, html_input + "_raw", params, result, model)
-                    print("[THREAD-PRINT] 缓存保存完成（直接print）", flush=True)
                     self.log_signal.emit("🔍 [DEBUG] 缓存保存完成")
             
             # 统一处理结果（无论是从缓存还是API获取）
-            print("[THREAD-PRINT] 开始处理结果...", flush=True)
             self.log_signal.emit("🔍 [DEBUG] 开始处理结果...")
             if result:
                 self.log_signal.emit("🔍 [DEBUG] result 不为空，开始处理")
@@ -189,9 +187,7 @@ class SingleStep1Thread(QThread):
                 self.step_status_signal.emit(2, "success", False, model_display)
                 self.progress_signal.emit(100, "步骤2完成")
                 self.log_signal.emit("🔍 [DEBUG] 准备发送 finished_signal")
-                print(f"[THREAD-PRINT] 准备发送 finished_signal, result keys: {list(result.keys())}", flush=True)
                 self.finished_signal.emit(True, "步骤2完成", result)
-                print("[THREAD-PRINT] finished_signal 已发送", flush=True)
                 self.log_signal.emit("🔍 [DEBUG] finished_signal 已发送")
             else:
                 self.log_signal.emit("❌ 步骤2失败: API返回空结果")

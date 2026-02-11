@@ -14,21 +14,29 @@ import requests
 import json
 import subprocess
 import time
-import faulthandler
 import threading
 
+# PyInstaller --windowed 模式下 sys.stdout/stderr 可能为 None，需要重定向到 devnull
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, 'w')
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, 'w')
+
 # 启用 faulthandler 来捕捉段错误
-faulthandler.enable()
+try:
+    import faulthandler
+    faulthandler.enable()
+except Exception:
+    pass
 
 # 全局异常钩子
 def _global_excepthook(exc_type, exc_value, exc_tb):
     import traceback
     error_msg = ''.join(traceback.format_exception(exc_type, exc_value, exc_tb))
-    print(f"\n{'='*80}")
-    print(f"[GLOBAL EXCEPTHOOK] 未捕获的异常:")
-    print(error_msg)
-    print(f"{'='*80}\n")
-    logging.getLogger('GUI_Main').critical(f"[GLOBAL EXCEPTHOOK] {error_msg}")
+    try:
+        logging.getLogger('GUI_Main').critical(f"[GLOBAL EXCEPTHOOK] {error_msg}")
+    except Exception:
+        pass
     sys.__excepthook__(exc_type, exc_value, exc_tb)
 
 sys.excepthook = _global_excepthook
@@ -37,11 +45,10 @@ sys.excepthook = _global_excepthook
 def _thread_excepthook(args):
     import traceback
     error_msg = ''.join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback))
-    print(f"\n{'='*80}")
-    print(f"[THREAD EXCEPTHOOK] 线程 {args.thread} 未捕获的异常:")
-    print(error_msg)
-    print(f"{'='*80}\n")
-    logging.getLogger('GUI_Main').critical(f"[THREAD EXCEPTHOOK] {error_msg}")
+    try:
+        logging.getLogger('GUI_Main').critical(f"[THREAD EXCEPTHOOK] {error_msg}")
+    except Exception:
+        pass
 
 threading.excepthook = _thread_excepthook
 from typing import Optional, Dict, Any
@@ -4741,10 +4748,7 @@ class MainWindow(QMainWindow):
 
 def main():
     """主函数"""
-    print("[STARTUP] main() 开始执行")
-    print(f"[STARTUP] faulthandler enabled: {faulthandler.is_enabled()}")
     app = QApplication(sys.argv)
-    app.setQuitOnLastWindowClosed(True)  # 确保只在窗口关闭时退出
 
     # 加载配置以获取主题设置
     try:
