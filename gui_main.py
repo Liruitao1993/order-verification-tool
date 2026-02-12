@@ -31,6 +31,9 @@ except Exception:
 
 # 全局异常钩子
 def _global_excepthook(exc_type, exc_value, exc_tb):
+    # 忽略键盘中断（用户按Ctrl+C）
+    if exc_type is KeyboardInterrupt:
+        return
     import traceback
     error_msg = ''.join(traceback.format_exception(exc_type, exc_value, exc_tb))
     try:
@@ -43,6 +46,9 @@ sys.excepthook = _global_excepthook
 
 # 线程异常钩子
 def _thread_excepthook(args):
+    # 忽略键盘中断
+    if args.exc_type is KeyboardInterrupt:
+        return
     import traceback
     error_msg = ''.join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback))
     try:
