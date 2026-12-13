@@ -427,7 +427,8 @@ GUI 用 `gui/threads/service_log_thread.py` 每秒按偏移量拉取，新行以
 - 拖 rar 依赖系统 `tar.exe`：Win10 1803 之前没有，会提示「未找到可用工具」；带密码头的 rar 解压会失败并提示先解密。
 - 爬虫任务在服务端**串行执行**（`SESSION_LOCK`），同一账号只应跑一个服务实例：两个实例会同时写 `session_<账号>.json`，互相覆盖登录态。
 - 登录态文件在 `%LOCALAPPDATA%\订单审核工具\sessions\`，删掉即等于「退出登录」；调试登录问题时先看 `/session/status` 的 `login_events / reused_sessions / last_heartbeat`。
-- 打包服务的 exe 是旧的（不含 oa_session），要用 P0/P1 行为需重新 `python build_server_exe.py`。
+- 打包服务的 exe：2026-12-14 实测 `dist/订单审核服务.exe` **已含 oa_session**（早前“不含 oa_session”的记录已过期）。但该文件常被**运行中的服务进程锁定**，重打会报 `PermissionError: [WinError 5] 拒绝访问`（`build_server_exe.py` 的清理步骤也会提示无法删除）。此时不要杀正在用的服务，而是输出到独立目录：`python -m PyInstaller crawler_service.py --name=订单审核服务 --onefile --add-data=config.ini;. ... --distpath dist_server --workpath build_server`（完整 hidden-import 列表见 `build_server_exe.py`）。
+- 服务端 exe **不包含** `config_fields.py` / `order_fallback.py`（它们在客户端核查侧使用），因此用二进制里搜不到这两个模块名属正常现象，不能当“打包不完整”的依据。
 
 ## 安全
 

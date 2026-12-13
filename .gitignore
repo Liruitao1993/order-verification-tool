@@ -209,3 +209,6 @@ sessions/
 dist-gui/
 # 发布包目录（含 exe 与现场凭据，不入库）
 release/
+# 打包中间产物与备用输出目录
+dist_server/
+build_server/
