@@ -8,10 +8,153 @@
 """
 
 from PySide6.QtCore import QThread, Signal
-import configparser
 import time
 import concurrent.futures
 from result_cache import ResultCache
+from config_schema import normalize_config_info
+from config_fields import enrich_config_info
+from order_fallback import apply_order_fallback
+
+
+def build_user_prefix(user_serial: str, user_name: str, content_label: str) -> str:
+    """构建「用户指定的产品信息」前缀。
+
+    步骤1/2 原先各自拼一遍，这里收口成一份：改了文案两边同时生效，
+    也保证「拖包预热」和「正式核查」拼出来的输入文本完全一致（缓存键才命中）。
+
+    Args:
+        content_label: 'HTML' 或 '配置文本'
+    """
+    if not user_serial and not user_name:
+        return ''
+    prefix = "\n\n【用户指定的产品信息】\n"
+    if user_serial:
+        prefix += f"产品序号: {user_serial}\n"
+    if user_name:
+        prefix += f"产品名称: {user_name}\n"
+    if content_label == 'HTML':
+        prefix += "\n请根据上述用户指定的产品信息，从下面的HTML中提取对应产品的订单数据：\n\n"
+    else:
+        prefix += "\n请根据上述用户指定的产品信息，从下面的配置文本中提取对应产品的配置数据：\n\n"
+    return prefix
+
+
+def call_ai_with_retry(zhipu_ai, content, content_type, prompt, model,
+                       max_retries=3, log=None, is_stopped=None):
+    """带重试机制的 AI 调用（模块级版本，正式链路与预热线程共用）"""
+    log = log or (lambda message: None)
+    for i in range(max_retries):
+        if is_stopped and is_stopped():
+            return None
+        try:
+            result = zhipu_ai.analyze_order_content(
+                content, content_type=content_type, prompt=prompt, model=model
+            )
+            if result:
+                return result
+            log(f"⚠️ API 返回空结果，正在进行第 {i+1}/{max_retries} 次重试...")
+        except Exception as e:
+            log(f"❌ API 调用异常: {e}，正在进行第 {i+1}/{max_retries} 次重试...")
+        time.sleep(1)  # 重试间隔
+    return None
+
+
+def run_step2_extract(zhipu_ai, cache, config_text: str, user_serial: str, user_name: str,
+                      prompt: str, model: str, max_retries: int = 3, force_refresh: bool = False,
+                      bin_files=None, archive_paths=None, log=None, on_status=None,
+                      is_stopped=None):
+    """步骤2：生产配置文本 → 10 字段配置信息（含缓存、归一化、派生字段）。
+
+    Args:
+        cache: ResultCache 实例（缓存 id 3）
+        on_status: 回调 (state, cached)，state 为 'running' / 'success' / 'error'
+        log: 日志回调
+        is_stopped: 停止判定回调
+    返回配置信息 dict；失败返回 None。
+    """
+    log = log or (lambda message: None)
+    on_status = on_status or (lambda state, cached: None)
+    bin_files = list(bin_files or [])
+    archive_paths = list(archive_paths or [])
+
+    params = {"prompt": prompt, "model": model,
+              "user_serial": user_serial, "user_name": user_name}
+    config_input = build_user_prefix(user_serial, user_name, '配置文本') + config_text
+    if user_serial or user_name:
+        log(f"📋 步骤2: 用户指定产品 - 序号: {user_serial or '未指定'}, 名称: {user_name or '未指定'}")
+
+    # 1. 检查缓存
+    if not force_refresh:
+        cached = cache.get(3, config_input, params)
+        if cached:
+            log("⚡ 步骤3命中缓存")
+            on_status('success', True)
+            cached_output, notes = enrich_config_info(
+                dict(cached['output']), config_text, bin_files, archive_paths)
+            for note in notes:
+                log(f"🧩 {note}")
+            return cached_output
+
+    # 2. 调用API（带重试）
+    on_status('running', False)
+    result = call_ai_with_retry(zhipu_ai, config_input, "text", prompt, model,
+                                max_retries=max_retries, log=log, is_stopped=is_stopped)
+
+    if not result:
+        on_status('error', False)
+        return None
+
+    if isinstance(result, list):
+        result = match_product_in_items(result, user_serial, user_name) or result[0]
+
+    # 统一成 10 个标准字段，缺失补 ""，并让用户输入覆盖序号/产品名称
+    result = normalize_config_info(result, user_serial, user_name)
+
+    # 派生字段：包内第 2 层目录名 → 产品名称；.bin 文件名 → 产品软件信息；
+    # 信息条目（按标签）外部版本日期/版本号 → 版本信息
+    result, notes = enrich_config_info(result, config_text, bin_files, archive_paths)
+    for note in notes:
+        log(f"🧩 {note}")
+
+    cache.set(3, config_input, params, result, model)
+    on_status('success', False)
+    return result
+
+
+def match_product_in_items(items, user_serial: str, user_name: str):
+    """从多产品列表里按用户指定的序号/名称挑一个；挑不到返回 None"""
+    selected = None
+    if user_serial:
+        for item in items:
+            if str(item.get('序号')) == str(user_serial):
+                selected = item
+                break
+    if not selected and user_name:
+        for item in items:
+            if user_name in str(item.get('产品名称')):
+                selected = item
+                break
+    return selected
+
+
+def resolve_model_config(config, model_key: str, default_model: str) -> str:
+    """从 configparser 配置里解析某一步用的模型标识。
+
+    返回 `config:<id>`（走 OpenAI 兼容渠道）、`sdk:<name>`（走智谱 SDK）或裸模型名。
+    无前缀时按旧配置习惯补 `sdk:`。
+    """
+    try:
+        if config is not None and 'AI_MODELS' in config:
+            model = config.get('AI_MODELS', model_key, fallback=default_model)
+            if not model.startswith(("config:", "sdk:")):
+                model = f"sdk:{model}"
+            return model
+    except Exception:
+        pass
+    if not default_model.startswith(("config:", "sdk:")):
+        return f"sdk:{default_model}"
+    return default_model
+
 
 class VerificationWorkerThread(QThread):
     """AI 核查工作线程 - 完整三步流程"""
@@ -24,7 +167,7 @@ class VerificationWorkerThread(QThread):
 
     def __init__(self, zhipu_ai, order_html_content: str, config_text: str,
                  user_serial: str, user_name: str, prompts: dict, config=None,
-                 force_refresh=False):
+                 force_refresh=False, bin_files=None, archive_paths=None):
         super().__init__()
         self.zhipu_ai = zhipu_ai
         self.order_html_content = order_html_content
@@ -34,6 +177,10 @@ class VerificationWorkerThread(QThread):
         self.prompts = prompts
         self.config = config
         self.force_refresh = force_refresh
+        # 压缩包里的 .bin 文件名（对应订单侧「产品软件信息」）
+        self.bin_files = list(bin_files or [])
+        # 包内其它相对路径（选定配置文件的 member），用于取第 2 层目录名当产品名称
+        self.archive_paths = list(archive_paths or [])
         self._is_stopped = False  # 停止标志
         self.cache = ResultCache()
 
@@ -46,8 +193,8 @@ class VerificationWorkerThread(QThread):
 
         # 从配置获取重试次数
         try:
-            self.max_retries = int(self.config.get('SETTINGS', 'max_retries', fallback='3'))
-        except:
+            self.max_retries = int(self.config.get('SETTINGS', 'max_retries', fallback='3')) if self.config else 3
+        except Exception:
             self.max_retries = 3
 
         # 设置 zhipu_ai 的日志回调，将日志重定向到GUI
@@ -156,14 +303,9 @@ class VerificationWorkerThread(QThread):
 
         # 构建包含用户输入的HTML内容
         html_input = self.order_html_content
-        if self.user_serial or self.user_name:
-            user_info_prefix = "\n\n【用户指定的产品信息】\n"
-            if self.user_serial:
-                user_info_prefix += f"产品序号: {self.user_serial}\n"
-            if self.user_name:
-                user_info_prefix += f"产品名称: {self.user_name}\n"
-            user_info_prefix += "\n请根据上述用户指定的产品信息，从下面的HTML中提取对应产品的订单数据：\n\n"
-            html_input = user_info_prefix + self.order_html_content
+        user_prefix = build_user_prefix(self.user_serial, self.user_name, 'HTML')
+        if user_prefix:
+            html_input = user_prefix + self.order_html_content
             self.log_signal.emit(f"📋 步骤1: 用户指定产品 - 序号: {self.user_serial or '未指定'}, 名称: {self.user_name or '未指定'}")
 
         # 1. 检查缓存（原始响应）
@@ -204,14 +346,21 @@ class VerificationWorkerThread(QThread):
                 self.step_status_signal.emit(2, "error", False, model_display)
                 return None
 
-            # 用户输入覆盖
-            if self.user_serial: result['序号'] = self.user_serial
-            if self.user_name: result['产品名称'] = self.user_name
+            # 用户输入覆盖 + 统一键名（订单信息与配置信息同为 10 个标准字段，
+            # 避免 "1.序号" 与 "序号" 并存导致步骤 3 比对错位）
+            result = normalize_config_info(result, self.user_serial, self.user_name)
 
-            # 如果有多个产品，添加到结果中供GUI显示选择
-            if all_products and len(all_products) > 1:
+            # 始终添加产品列表到结果中供GUI显示选择（无论是一个还是多个产品）
+            if all_products and len(all_products) > 0:
+                all_products = [normalize_config_info(item) for item in all_products]
                 result['_all_products'] = all_products
                 result['_multi_product_count'] = len(all_products)
+
+            # 程序化兜底：模型偶尔漏掉「产品软件-备注」→ 网省为空 → 判非南网 → 备注按规则置空，
+            # 这里直接从 HTML 补齐，避免备注/南网判定随模型抖动
+            for note in apply_order_fallback(result, self.order_html_content):
+                self.log_signal.emit(f"🩹 订单兜底: {note}")
+
             self.step_status_signal.emit(2, "success", False, model_display)
             return result
 
@@ -223,45 +372,18 @@ class VerificationWorkerThread(QThread):
         prompt = self.prompts.get('config_prompt', '')
         model = self._get_model_config('step2_model', 'glm-4.6v-flash')
         model_display = self._get_model_display_name(model)
-        params = {"prompt": prompt, "model": model, "user_serial": self.user_serial, "user_name": self.user_name}
 
-        # 构建包含用户输入的配置文本
-        config_input = self.config_text
-        if self.user_serial or self.user_name:
-            user_info_prefix = "\n\n【用户指定的产品信息】\n"
-            if self.user_serial:
-                user_info_prefix += f"产品序号: {self.user_serial}\n"
-            if self.user_name:
-                user_info_prefix += f"产品名称: {self.user_name}\n"
-            user_info_prefix += "\n请根据上述用户指定的产品信息，从下面的配置文本中提取对应产品的配置数据：\n\n"
-            config_input = user_info_prefix + self.config_text
-            self.log_signal.emit(f"📋 步骤2: 用户指定产品 - 序号: {self.user_serial or '未指定'}, 名称: {self.user_name or '未指定'}")
-
-        # 1. 检查缓存
-        if not self.force_refresh:
-            cached = self.cache.get(3, config_input, params)
-            if cached:
-                self.log_signal.emit("⚡ 步骤3命中缓存")
-                self.step_status_signal.emit(3, "success", True, model_display)
-                return cached['output']
-
-        # 2. 调用API (带重试)
-        self.step_status_signal.emit(3, "running", False, model_display)
-        result = self._call_ai_with_retry(config_input, "text", prompt, model)
-
-        if result:
-            if isinstance(result, list):
-                result = self._match_product(result) or result[0]
-
-            if self.user_serial: result['序号'] = self.user_serial
-            if self.user_name: result['产品名称'] = self.user_name
-
-            self.cache.set(3, config_input, params, result, model)
-            self.step_status_signal.emit(3, "success", False, model_display)
-            return result
-
-        self.step_status_signal.emit(3, "error", False, model_display)
-        return None
+        # 复用模块级实现：拖包预热线程走的就是这份代码，缓存键天然一致
+        return run_step2_extract(
+            zhipu_ai=self.zhipu_ai, cache=self.cache, config_text=self.config_text,
+            user_serial=self.user_serial, user_name=self.user_name,
+            prompt=prompt, model=model, max_retries=self.max_retries,
+            force_refresh=self.force_refresh, bin_files=self.bin_files,
+            archive_paths=self.archive_paths,
+            log=self.log_signal.emit,
+            on_status=lambda state, cached: self.step_status_signal.emit(3, state, cached, model_display),
+            is_stopped=lambda: self._is_stopped,
+        )
 
     def _execute_step3(self, order_info, config_info):
         """执行步骤3: 核查比对"""
@@ -308,7 +430,7 @@ class VerificationWorkerThread(QThread):
 
     def _get_model_config(self, model_key: str, default_model: str) -> str:
         """
-        从配置文件获取模型配置
+        从配置文件获取模型配置（具体解析见 :func:`resolve_model_config`）
 
         返回格式：
         - "config:model_id" - 使用已配置的模型（通用OpenAI API）
@@ -322,37 +444,8 @@ class VerificationWorkerThread(QThread):
         Returns:
             模型标识符
         """
-        try:
-            if self.config and 'AI_MODELS' in self.config:
-                model = self.config.get('AI_MODELS', model_key, fallback=default_model)
+        return resolve_model_config(self.config, model_key, default_model)
 
-                # 如果模型值不包含前缀，为兼容性添加sdk:前缀
-                if not model.startswith("config:") and not model.startswith("sdk:"):
-                    model = f"sdk:{model}"
-
-                return model
-            else:
-                # 使用默认模型（添加sdk:前缀）
-                if not default_model.startswith("config:") and not default_model.startswith("sdk:"):
-                    return f"sdk:{default_model}"
-                return default_model
-        except Exception as e:
-            # 出错时返回默认模型
-            if not default_model.startswith("config:") and not default_model.startswith("sdk:"):
-                return f"sdk:{default_model}"
-            return default_model
-
-    def _match_product(self, items: list) -> dict:
-        """匹配用户指定的产品"""
-        selected = None
-        if self.user_serial:
-            for item in items:
-                if str(item.get('序号')) == str(self.user_serial):
-                    selected = item
-                    break
-        if not selected and self.user_name:
-            for item in items:
-                if self.user_name in str(item.get('产品名称')):
-                    selected = item
-                    break
-        return selected
+    def _match_product(self, items: list):
+        """匹配用户指定的产品（挑不到返回 None）"""
+        return match_product_in_items(items, self.user_serial, self.user_name)

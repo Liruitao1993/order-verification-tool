@@ -8,6 +8,7 @@
 
 import requests
 import json
+import time
 from typing import Optional, Dict, Any, List
 import logging
 
@@ -62,6 +63,9 @@ class UniversalAIClient:
         temperature: float = 0.7,
         max_tokens: int = 4096,
         top_p: float = 1.0,
+        retries: int = 2,
+        retry_delay: float = 2.0,
+        reject_truncated: bool = False,
         **kwargs
     ) -> Optional[str]:
         """
@@ -70,13 +74,41 @@ class UniversalAIClient:
         Args:
             messages: 消息列表
             temperature: 温度参数 (0-2)
-            max_tokens: 最大token数
+            max_tokens: 最大token数（推理模型会把思维链也计入该预算，需留足余量）
             top_p: 核采样参数
-            **kwargs: 其他参数
+            retries: 传输层重试次数（空正文 / 被截断 / 429 / 5xx 时重试）
+            retry_delay: 重试间隔（秒）
+            reject_truncated: True 时把 finish_reason=length（正文被截断）视为失败，
+                              交给上层抬预算重试；纯连通性探测请保持 False
+            **kwargs: 其他参数（如 thinking={"type": "disabled"}）
 
         Returns:
             AI响应文本或None
         """
+        last_error = None
+        for attempt in range(1, max(retries, 1) + 1):
+            content, error, finish_reason = self._chat_once(
+                messages, temperature, max_tokens, top_p, **kwargs
+            )
+
+            if content:
+                if reject_truncated and finish_reason == 'length':
+                    # 截断的 JSON 拿去解析只会得到残缺结果，宁可重试也不要静默使用
+                    error = f"正文被截断（finish_reason=length，max_tokens={max_tokens}）"
+                    logger.warning(error)
+                else:
+                    return content
+
+            last_error = error
+            if attempt < retries:
+                logger.warning(f"第 {attempt}/{retries} 次调用未拿到完整正文（{error}），{retry_delay:.0f}s 后重试")
+                time.sleep(retry_delay)
+
+        logger.error(f"API 调用失败（已尝试 {retries} 次）：{last_error}")
+        return None
+
+    def _chat_once(self, messages, temperature, max_tokens, top_p, **kwargs):
+        """单次请求，返回 (正文, 失败原因, finish_reason)"""
         try:
             # 构建请求头
             headers = {
@@ -109,35 +141,53 @@ class UniversalAIClient:
             # 检查响应状态
             if response.status_code == 200:
                 result = response.json()
-                # 提取响应内容 (标准OpenAI格式)
-                if "choices" in result and len(result["choices"]) > 0:
-                    content = result["choices"][0]["message"]["content"]
-                    logger.info(f"API调用成功, 响应长度: {len(content)} 字符")
-                    return content
-                else:
-                    logger.error("响应中没有choices字段")
-                    logger.error(f"响应内容: {result}")
-                    return None
-            else:
-                logger.error(f"API请求失败: {response.status_code}")
-                logger.error(f"错误信息: {response.text}")
-                return None
+                if "choices" not in result or not result["choices"]:
+                    logger.error(f"响应中没有choices字段: {str(result)[:500]}")
+                    return None, "响应中没有 choices 字段", None
+
+                choice = result["choices"][0]
+                message = choice.get("message") or {}
+                finish_reason = choice.get("finish_reason")
+                content = message.get("content")
+
+                # 推理模型的正文在 content，思维链在 reasoning_content：
+                # 正文为空且 finish_reason=length，说明预算被思维链吃光，换一次机会重试
+                if not content:
+                    reasoning = message.get("reasoning_content") or ""
+                    usage = result.get("usage") or {}
+                    detail = (
+                        f"正文为空 finish_reason={finish_reason} "
+                        f"reasoning长度={len(reasoning)} max_tokens={max_tokens} usage={usage}"
+                    )
+                    logger.error(detail)
+                    return None, detail, finish_reason
+
+                if finish_reason == "length":
+                    logger.warning(f"正文可能被截断：finish_reason=length，max_tokens={max_tokens}")
+                logger.info(f"API调用成功, 响应长度: {len(content)} 字符 (finish_reason={finish_reason})")
+                return content, None, finish_reason
+
+            logger.error(f"API请求失败: {response.status_code} - {response.text[:500]}")
+            return None, f"HTTP {response.status_code}", None
 
         except requests.exceptions.Timeout:
             logger.error(f"请求超时 (timeout={self.timeout}s)")
-            return None
+            return None, "请求超时", None
         except requests.exceptions.ConnectionError as e:
             logger.error(f"连接错误: {e}")
-            return None
+            return None, f"连接错误: {e}", None
         except Exception as e:
             logger.error(f"请求异常: {e}")
             import traceback
             traceback.print_exc()
-            return None
+            return None, f"请求异常: {e}", None
 
-    def test_connection(self) -> Dict[str, Any]:
+    def test_connection(self, **extra) -> Dict[str, Any]:
         """
         测试API连接是否可用
+
+        Args:
+            **extra: 透传给 chat 的额外参数（如 thinking={"type": "disabled"}）
 
         Returns:
             测试结果字典: {"success": bool, "message": str, "response_time": float}
@@ -153,7 +203,8 @@ class UniversalAIClient:
             response = self.chat(
                 messages=test_message,
                 max_tokens=50,
-                temperature=0.1
+                temperature=0.1,
+                **extra
             )
 
             elapsed_time = time.time() - start_time

@@ -6,6 +6,7 @@ Supports both regular orders and change orders (with suffix like -1.0)
 
 import asyncio
 from playwright.async_api import async_playwright
+from oa_session import open_page_session
 import json
 import time
 import re
@@ -74,6 +75,362 @@ async def simplify_html(raw_html, order_number, order_type):
     return html.strip()
 
 
+# =====================================================================
+# 报表列表行（订单详情页缺失的字段，列表里才有）
+# =====================================================================
+# 订单详情表单里没有「省局」「芯片ID」等字段，而这些字段在「市场生产需求单报表」
+# 列表行里是有的。进入详情前先把该行抓下来，注入到详情 HTML 的一个带标记区块里，
+# 这样模型和程序化兜底都能用到（不用改动线程/接口签名）。
+REPORT_ROW_SOURCE = '报表列表行'
+
+
+async def extract_report_row(target_frame, order_element, order_number=""):
+    """
+    把搜索结果列表里该订单那一行抽成 {列名: 值}。
+
+    Args:
+        target_frame: 列表所在的 frame（未用到但保留，便于后续扩展）
+        order_element: 订单号所在的元素
+        order_number: 订单号，写进区块属性
+
+    Returns:
+        dict: 列名 -> 值；抓不到返回 {}
+    """
+    script = """
+    (el) => {
+        const tr = el.closest ? el.closest('tr') : null;
+        if (!tr) return null;
+        const texts = (row) => Array.from(row.children).map(c => (c.innerText || '').trim());
+        const cells = texts(tr);
+        const cellCount = cells.length;
+
+        // 表头兜底顺序：thead → 同表前面的行 → 文档里列数相同且像表头的行 → 表头容器
+        let headers = [];
+        const table = tr.closest('table');
+
+        if (table) {
+            const headRow = table.querySelector('thead tr');
+            if (headRow && headRow.children.length === cellCount) {
+                headers = texts(headRow);
+            }
+            if (!headers.length) {
+                // 冻结表头常在独立表格里：找同表内位于当前行之前、列数一致的行
+                const rows = Array.from(table.querySelectorAll('tr'));
+                const index = rows.indexOf(tr);
+                for (let i = 0; i < index; i++) {
+                    if (rows[i].children.length === cellCount) {
+                        headers = texts(rows[i]);
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (!headers.length) {
+            // 报表列表的表头可能在另一个 table / div 里
+            const keywords = ['省局', '订单类型', '产品名称', '芯片', '数量'];
+            const allRows = Array.from(document.querySelectorAll('tr'));
+            for (const row of allRows) {
+                if (row === tr || row.children.length !== cellCount) continue;
+                const text = row.innerText || '';
+                if (keywords.some(k => text.includes(k))) {
+                    headers = texts(row);
+                    break;
+                }
+            }
+        }
+
+        if (!headers.length) {
+            // div 型表格：找子元素数与列数一致、文字像表头的容器
+            const containers = Array.from(document.querySelectorAll('[class*="header"], [class*="thead"], [class*="hd-row"]'));
+            for (const box of containers) {
+                if (box.children.length !== cellCount) continue;
+                const text = box.innerText || '';
+                if (text.includes('省局') || text.includes('订单类型')) {
+                    headers = Array.from(box.children).map(c => (c.innerText || '').trim());
+                    break;
+                }
+            }
+        }
+
+        return { headers: headers, cells: cells };
+    }
+    """
+    try:
+        raw = await order_element.evaluate(script)
+    except Exception as exc:
+        print(f"  ⚠ 列表行抓取失败: {exc}")
+        return {}
+
+    if not raw:
+        return {}
+
+    headers = raw.get('headers') or []
+    cells = raw.get('cells') or []
+    if not cells:
+        return {}
+
+    row = {}
+    for index, value in enumerate(cells):
+        label = headers[index].strip() if index < len(headers) else ''
+        if not label:
+            label = f'列{index + 1}'
+        if label in row and row[label] == value:
+            continue
+        row[label] = value
+
+    print(f"✓ 报表列表行已抓取：{len(row)} 个字段（省局={row.get('省局', '')!r}）")
+    return row
+
+
+def build_report_row_section(row: dict, order_number: str = "", source: str = REPORT_ROW_SOURCE,
+                             title: str = "") -> str:
+    """把 {列名: 值} 渲染成带标记的 HTML 区块，供 AI 与 order_fallback 使用"""
+    if not row:
+        return ""
+
+    heading = title or f'{source}（来自页面数据，订单详情表单里没有的字段以此为准）'
+    lines = [f'<section data-source="{source}" data-order="{order_number}">',
+             f'<h3>{heading}</h3>',
+             '<table>']
+    for label, value in row.items():
+        safe_label = _escape_cell(str(label))
+        safe_value = _escape_cell(str(value))
+        lines.append(f'<tr><th>{safe_label}</th><td>{safe_value}</td></tr>')
+    lines.append('</table></section>')
+    return ''.join(lines)
+
+
+FORM_SNAPSHOT_SOURCE = '表单字段快照'
+
+# 表单字段快照：把「字段名 → 值」从 DOM 里直接读出来
+# 关键点：OA 表单大量字段的值是 JS 赋给 input.value 的（不是写在 HTML 属性里），
+# page.content() 序列化时拿不到；而这个脚本读的是运行时 DOM，能拿到。
+FORM_SNAPSHOT_JS = r"""
+() => {
+    const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
+    const out = {};
+    const put = (k, v) => {
+        k = clean(k).replace(/[:：]\s*$/, '');
+        v = clean(v);
+        if (!k || !v) return;
+        if (k.length > 40 || v.length > 600) return;
+        if (!(k in out)) out[k] = v;
+    };
+    const cellValue = (node) => {
+        if (!node) return '';
+        const ctl = node.querySelector ? node.querySelector('input,textarea,select') : null;
+        if (ctl) {
+            if (ctl.tagName === 'SELECT') {
+                const opt = ctl.options[ctl.selectedIndex];
+                if (opt && clean(opt.text)) return clean(opt.text);
+            }
+            if (clean(ctl.value)) return clean(ctl.value);
+        }
+        const pre = node.querySelector ? node.querySelector('pre') : null;
+        if (pre && clean(pre.textContent)) return clean(pre.textContent);
+        return clean(node.innerText || node.textContent || '');
+    };
+    // 1) 表格行：相邻单元格当「字段 / 值」
+    document.querySelectorAll('tr').forEach((tr) => {
+        const cells = Array.from(tr.children);
+        for (let i = 0; i < cells.length - 1; i++) {
+            const label = clean(cells[i].innerText);
+            if (!label || label.length > 30) continue;
+            put(label, cellValue(cells[i + 1]));
+        }
+    });
+    // 2) 表单标签：label / th / cap4 标签 + 相邻内容块
+    document.querySelectorAll('[class*="label"], label, th').forEach((el) => {
+        const label = clean(el.innerText);
+        if (!label || label.length > 30) return;
+        const box = el.closest('td') || el.parentElement;
+        if (!box) return;
+        const sibling = box.nextElementSibling;
+        const parentSibling = box.parentElement ? box.parentElement.nextElementSibling : null;
+        put(label, cellValue(sibling) || cellValue(parentSibling));
+    });
+    // 3) 控件兜底：用控件 name/id 当字段名（JS 赋值的 value 只有这里能拿到）
+    document.querySelectorAll('input,textarea,select').forEach((el) => {
+        const value = clean(el.value);
+        if (!value) return;
+        const key = clean(el.name || el.id || el.getAttribute('aria-label') || '');
+        if (key) put(key, value);
+    });
+    return out;
+}
+"""
+
+
+def _page_frames(page_or_frame):
+    """取页面下所有 frame（Page 用 .frames，Frame 用 child_frames）"""
+    try:
+        frames = list(getattr(page_or_frame, 'frames', []) or [])
+        if frames:
+            return frames
+    except Exception:  # noqa: BLE001
+        pass
+    return [getattr(page_or_frame, 'main_frame', page_or_frame)]
+
+
+JS_FIND_TABS = r"""
+(keywords) => {
+    const found = [];
+    document.querySelectorAll('*').forEach((el) => {
+        if (el.children.length > 3) return;
+        const text = (el.innerText || '').trim();
+        if (!text || text.length > 30) return;
+        if (!keywords.some((k) => text.includes(k))) return;
+        const tag = el.tagName.toLowerCase();
+        if (!['a', 'li', 'span', 'div', 'button', 'td'].includes(tag)) return;
+        const index = found.length;
+        el.setAttribute('data-miniagent-tab', String(index));
+        found.push({ index: index, tag: tag, text: text });
+    });
+    return found;
+}
+"""
+
+
+async def _find_tab_candidates(page, keywords=('电网市场生产需求单', '物联网市场生产需求单', '市场生产需求单')):
+    """在页面与所有 iframe 里找可点击的详情页签，返回 [(frame, selector, text)]"""
+    candidates = []
+    for frame in _page_frames(page):
+        try:
+            items = await frame.evaluate(JS_FIND_TABS, list(keywords))
+        except Exception:  # noqa: BLE001
+            continue
+        for item in (items or []):
+            text = (item.get('text') or '').strip()
+            if not text:
+                continue
+            candidates.append((frame, f"[data-miniagent-tab='{item['index']}']", text))
+    return candidates
+
+
+
+
+
+async def collect_form_snapshot(page_or_frame, max_depth=3) -> dict:
+    """
+    遍历页面与所有 iframe，抽「字段名 → 值」快照。
+
+    这是解决「页面上有、HTML 里没有」的关键：input.value 由 JS 设置时不会进入
+    page.content() 的序列化结果，只能从运行时 DOM 读。
+    """
+    snapshot = {}
+
+    async def walk(frame, depth):
+        if depth > max_depth or frame is None:
+            return
+        try:
+            data = await frame.evaluate(FORM_SNAPSHOT_JS)
+        except Exception as exc:  # noqa: BLE001
+            print(f"  ⚠ 字段快照失败（depth {depth}）：{exc}")
+            data = {}
+
+        added = 0
+        for key, value in (data or {}).items():
+            if key not in snapshot and value:
+                snapshot[key] = value
+                added += 1
+
+        try:
+            children = getattr(frame, 'child_frames', None)
+            if children is None:
+                all_frames = getattr(frame, 'frames', [])
+                children = all_frames[1:] if len(all_frames) > 1 else []
+        except Exception:  # noqa: BLE001
+            children = []
+
+        for child in children:
+            await walk(child, depth + 1)
+
+    root = getattr(page_or_frame, 'main_frame', page_or_frame)
+    await walk(root, 0)
+    print(f"✓ 表单字段快照：{len(snapshot)} 个字段")
+    return snapshot
+
+
+async def collect_form_snapshot_with_tabs(page) -> dict:
+    """
+    逐个点开详情页的页签，每点一次立刻抓一次快照并合并。
+
+    - 基本参数（芯片代码/厂商代码/工作频段…）只在「电网市场生产需求单」页签里；
+    - 必须「点一次→抓一次」，不能先全部点完再抓：第二次点击会切回另一个页签，快照抓空。
+    """
+    snapshot = await collect_form_snapshot(page)
+
+    candidates = await _find_tab_candidates(page)
+    if not candidates:
+        print("  ⚠ 未找到可点击的详情页签，只抓当前页签")
+        return snapshot
+
+    clicked = []
+    for frame, selector, text in candidates:
+        if text in clicked:
+            continue
+        try:
+            await frame.evaluate(
+                "(sel) => { const el = document.querySelector(sel); if (el) el.click(); }",
+                selector,
+            )
+            await page.wait_for_timeout(1600)
+            clicked.append(text)
+            print(f"  ✓ 切换到页签：{text}")
+
+            part = await collect_form_snapshot(page)
+            merged = 0
+            for key, value in part.items():
+                if key not in snapshot and value:
+                    snapshot[key] = value
+                    merged += 1
+            print(f"    该页签新增 {merged} 个字段（累计 {len(snapshot)}）")
+        except Exception as exc:  # noqa: BLE001
+            print(f"  ⚠ 页签处理失败（{text}）：{exc}")
+
+    return snapshot
+
+
+
+def inject_form_snapshot(html: str, snapshot: dict, order_number: str = "") -> str:
+    """把字段快照插入 HTML（simplify 之后调用，避免 data-* 被清掉）"""
+    section = build_report_row_section(
+        snapshot, order_number, source=FORM_SNAPSHOT_SOURCE,
+        title='表单字段快照（运行时 DOM 读取，包含页面上由脚本赋值的字段）',
+    )
+    if not section or not html:
+        return html
+
+    match = re.search(r'<body[^>]*>', html, flags=re.IGNORECASE)
+    if match:
+        position = match.end()
+        return html[:position] + section + html[position:]
+    return section + html
+
+
+
+def _escape_cell(text: str) -> str:
+    """HTML 转义，避免值里的尖括号破坏结构"""
+    return (text.replace('&', '&amp;')
+                .replace('<', '&lt;')
+                .replace('>', '&gt;')
+                .replace('"', '&quot;'))
+
+
+def inject_report_row(html: str, row: dict, order_number: str = "") -> str:
+    """把列表行区块插到 HTML 最前面（在 <body> 之后）"""
+    section = build_report_row_section(row, order_number)
+    if not section or not html:
+        return html
+
+    match = re.search(r'<body[^>]*>', html, flags=re.IGNORECASE)
+    if match:
+        position = match.end()
+        return html[:position] + section + html[position:]
+    return section + html
+
+
 async def extract_all_frames_content(page_or_frame, depth=0, max_depth=3):
     """
     递归提取页面及其所有 iframe 的内容。
@@ -124,21 +481,32 @@ async def extract_all_frames_content(page_or_frame, depth=0, max_depth=3):
         return ""
 
 
-async def crawl_order_info(order_number, login_url, username="lirt", password="Liruitao234897", cancel_flag=None):
+async def crawl_order_info(order_number, login_url="", username="", password="", cancel_flag=None, session=None):
     """
     Crawl order information by order number
 
     Args:
         order_number: The order number to search for (e.g., "SCXQ202511059")
-        login_url: The login URL
-        username: Username for login (default: "lirt")
-        password: Password for login (default: "Liruitao234897")
+        login_url: 登录地址；留空则取 config.ini [OA] login_url
+        username: 登录用户名；留空则取 config.ini [OA] username
+        password: 登录密码；留空则取 config.ini [OA] password
         cancel_flag: Optional callable that returns True if task should be cancelled
+        session: 可选，oa_session.BrowserSession；传入则复用其常驻浏览器与登录态
 
     Returns:
         dict: Order information or None if not found
     """
-    
+    # 凭据统一从 config.ini 注入，代码里不再保留默认账号密码
+    if not (login_url and username and password):
+        try:
+            from oa_session import read_oa_config
+            oa_cfg = read_oa_config()
+            login_url = login_url or oa_cfg.get('login_url', '')
+            username = username or oa_cfg.get('username', '')
+            password = password or oa_cfg.get('password', '')
+        except Exception as cfg_err:
+            print(f"⚠ 读取 config.ini [OA] 失败: {cfg_err}")
+
     def _generate_clean_form_html(order_num, form_data, form_text):
         """
         Generate a clean HTML file with only data structure, no CSS/JS
@@ -205,47 +573,8 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
         
         return '\n'.join(html_parts)
     
-    async with async_playwright() as p:
-        # 尝试多种浏览器启动方式，增强兼容性
-        browser = None
-        launch_errors = []
-        
-        # 候选浏览器配置列表
-        browser_configs = [
-            {"channel": "msedge", "name": "Microsoft Edge"},
-            {"channel": "chrome", "name": "Google Chrome"},
-            {"channel": None, "name": "Bundled Chromium"}
-        ]
-        
-        for config in browser_configs:
-            try:
-                print(f"尝试启动浏览器: {config['name']}...")
-                launch_args = {
-                    "headless": False,
-                    "args": [
-                        '--start-maximized',
-                        '--no-sandbox',
-                        '--disable-setuid-sandbox',
-                        '--disable-dev-shm-usage',
-                        '--disable-blink-features=AutomationControlled',
-                    ]
-                }
-                if config["channel"]:
-                    launch_args["channel"] = config["channel"]
-                
-                browser = await p.chromium.launch(**launch_args)
-                print(f"成功启动浏览器: {config['name']}")
-                break
-            except Exception as e:
-                error_msg = str(e)
-                launch_errors.append(f"{config['name']}: {error_msg}")
-                print(f"启动 {config['name']} 失败: {error_msg}")
-                continue
-        
-        if not browser:
-            error_details = "\n".join(launch_errors)
-            raise Exception(f"无法启动任何浏览器。请确保已安装 Edge 或 Chrome，或者运行 'playwright install chromium'。\n错误详情:\n{error_details}")
-        page = await browser.new_page()
+    async with open_page_session(session, login_url=login_url, username=username) as page:
+        # 浏览器由 oa_session 统一管理：常驻复用 + 登录态持久化（见 oa_session.py）
 
         # Set viewport size for better page display
         await page.set_viewport_size({"width": 1920, "height": 1080})
@@ -279,7 +608,7 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
             # 检查取消标志
             if cancel_flag and cancel_flag():
                 print("⚠ 任务已取消，停止爬虫")
-                await browser.close()
+                # 页面由会话上下文统一释放（不关闭共享浏览器）
                 return None
 
             # Navigate to login page
@@ -390,6 +719,8 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
                 try:
                     await page.wait_for_selector('a, .menu, .sidebar, [class*="menu"], [class*="nav"]', timeout=10000)
                     print("✓ Login successful!")
+                    if session is not None:
+                        session.login_events += 1
 
                     # Take screenshot after successful login
                     # await page.screenshot(path='after_login.png')
@@ -408,6 +739,8 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
                     try:
                         await page.wait_for_selector('a, .menu, .sidebar, [class*="menu"], [class*="nav"]', timeout=300000)
                         print("Login detected! Proceeding with order search...")
+                        if session is not None:
+                            session.login_events += 1
                         # await page.screenshot(path='after_login.png')
                         # print("Screenshot saved as after_login.png")
                     except:
@@ -427,9 +760,16 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
                 print("The script will wait up to 5 minutes for you to log in.")
                 print("After login, the script will automatically detect it and proceed.\n")
 
+                # 带着已保存的登录态进来时，portal 通常已就绪：缩短等待，避免误挂 5 分钟
+                manual_timeout = 300000
+                if session is not None and session.has_state():
+                    manual_timeout = 15000
+
                 try:
-                    await page.wait_for_selector('a, .menu, .sidebar, [class*="menu"], [class*="nav"]', timeout=300000)
-                    print("Login detected! Proceeding with order search...")
+                    await page.wait_for_selector('a, .menu, .sidebar, [class*="menu"], [class*="nav"]', timeout=manual_timeout)
+                    print("✓ 未出现登录表单，判定为已登录（复用登录态）")
+                    if session is not None:
+                        session.reused_sessions += 1
                     # await page.screenshot(path='after_login.png')
                     # print("Screenshot saved as after_login.png")
                 except:
@@ -440,7 +780,7 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
             # 检查取消标志
             if cancel_flag and cancel_flag():
                 print("⚠ 任务已取消，停止爬虫")
-                await browser.close()
+                # 页面由会话上下文统一释放（不关闭共享浏览器）
                 return None
 
             # Navigate to order report page
@@ -793,7 +1133,7 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
             # 检查取消标志
             if cancel_flag and cancel_flag():
                 print("⚠ 任务已取消，停止爬虫")
-                await browser.close()
+                # 页面由会话上下文统一释放（不关闭共享浏览器）
                 return None
 
             if is_change_order(order_number):
@@ -1481,6 +1821,8 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
             
             order_clicked = False
             detail_html_saved = False
+            report_row = {}
+            form_snapshot = {}
             
             # Re-acquire the frame (may have changed after search)
             if data_iframe_frame:
@@ -1543,6 +1885,9 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
                 
                 if order_element:
                     print(f"\n=== Step 6: Clicking on order '{order_number}' ===")
+
+                    # 进入详情前先把列表行抓下来：省局、芯片ID 等字段只在列表里出现
+                    report_row = await extract_report_row(target_frame, order_element, order_number)
                     
                     # Wait for element to be visible
                     try:
@@ -1600,9 +1945,18 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
                             try:
                                 # 使用递归函数提取所有 iframe 内容，确保信息完整（如软件信息）
                                 all_raw_content = await extract_all_frames_content(detail_page)
-                                
+
+                                # 运行时 DOM 的字段快照（input.value 这类序列化 HTML 拿不到的值）
+                                form_snapshot = await collect_form_snapshot_with_tabs(detail_page)
+
                                 # 简化 HTML 内容
                                 simplified_html = await simplify_html(all_raw_content, order_number, order_type)
+
+                                # 把列表行插进 HTML（详情页缺失的字段，如省局）
+                                simplified_html = inject_report_row(simplified_html, report_row, order_number)
+
+                                # 把字段快照插进 HTML（页面上由脚本赋值的字段，如芯片代码/厂商代码）
+                                simplified_html = inject_form_snapshot(simplified_html, form_snapshot, order_number)
                                 
                                 # 保存 HTML
                                 html_filename = f'{order_type}_{order_number}_detail.html'
@@ -1616,7 +1970,10 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
                                 # Final fallback
                                 try:
                                     raw_html = await detail_page.content()
+                                    snapshot = await collect_form_snapshot_with_tabs(detail_page)
                                     simplified_html = await simplify_html(raw_html, order_number, order_type)
+                                    simplified_html = inject_report_row(simplified_html, report_row, order_number)
+                                    simplified_html = inject_form_snapshot(simplified_html, snapshot, order_number)
                                     html_filename = f'{order_type}_{order_number}_detail.html'
                                     with open(html_filename, 'w', encoding='utf-8') as f:
                                         f.write(simplified_html)
@@ -1649,7 +2006,9 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
                 'status': 'query_completed',
                 'order_clicked': order_clicked,
                 'detail_html_saved': detail_html_saved,
-                'result_screenshot': f'{order_type}_{order_number}_result.png'
+                'result_screenshot': f'{order_type}_{order_number}_result.png',
+                'report_row': report_row,
+                'form_snapshot': form_snapshot
             }
             
             if detail_html_saved:
@@ -1668,23 +2027,7 @@ async def crawl_order_info(order_number, login_url, username="lirt", password="L
             print(json.dumps(order_data, ensure_ascii=False, indent=2))
             print("="*60)
 
-            # Close browser
-            print(f"\n🔄 Closing browser after successful {order_type} data extraction...")
-            try:
-                await page.close()
-                browser_context = page.context
-                all_pages = browser_context.pages
-                for page_obj in all_pages:
-                    if page_obj != page:
-                        try:
-                            await page_obj.close()
-                        except:
-                            continue
-                await browser_context.close()
-                await browser.close()
-                print("✓ Browser closed successfully")
-            except Exception:
-                print(f"⚠ Error closing browser")
+            # 页面由会话上下文统一释放（浏览器与登录态保留，供下一次任务复用）
 
             print(f"✅ {order_type} query completed successfully!")
             return order_data
@@ -1718,7 +2061,7 @@ def main():
         print(f"✓ 检测到普通订单号: {order_number}")
         print("📍 将自动导航到普通订单报表页面")
 
-    login_url = "https://oa.leaguerme.com/"
+    login_url = ""  # 留空 -> 从 config.ini [OA] 读取
 
     print(f"\n{'='*60}")
     print(f"开始查询{order_type}: {order_number}")
@@ -1743,16 +2086,16 @@ def main():
 # 外部调用接口 - External API for other modules
 # ============================================================
 
-def query_order(order_number: str, login_url: str = "https://oa.leaguerme.com/", 
-                 username: str = "lirt", password: str = "Liruitao234897") -> dict:
+def query_order(order_number: str, login_url: str = "",
+                username: str = "", password: str = "") -> dict:
     """
     查询订单信息的同步接口（供外部文件调用）
     
     Args:
         order_number: 订单号 (如 "SCXQ202511059" 或 "SCXQ202511153-1.0")
-        login_url: OA系统登录地址 (默认: "https://oa.leaguerme.com/")
-        username: 登录用户名 (默认: "lirt")
-        password: 登录密码 (默认: "Liruitao234897")
+        login_url: OA系统登录地址 (默认: 取 config.ini [OA] login_url)
+        username: 登录用户名 (默认: 取 config.ini [OA] username)
+        password: 登录密码 (默认: 取 config.ini [OA] password)
     
     Returns:
         dict: 订单信息字典，包含以下字段:
@@ -1791,8 +2134,8 @@ def query_order(order_number: str, login_url: str = "https://oa.leaguerme.com/",
     return result
 
 
-async def query_order_async(order_number: str, login_url: str = "https://oa.leaguerme.com/",
-                            username: str = "lirt", password: str = "Liruitao234897") -> dict:
+async def query_order_async(order_number: str, login_url: str = "",
+                            username: str = "", password: str = "") -> dict:
     """
     查询订单信息的异步接口（供异步代码调用）
     

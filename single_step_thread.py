@@ -10,6 +10,9 @@ from PySide6.QtCore import QThread, Signal
 import time
 import copy
 from result_cache import ResultCache
+from config_schema import normalize_config_info
+from config_fields import enrich_config_info
+from order_fallback import apply_order_fallback
 
 
 class SingleStep1Thread(QThread):
@@ -169,18 +172,21 @@ class SingleStep1Thread(QThread):
                     self.finished_signal.emit(False, "步骤2失败: 无法解析产品信息", {})
                     return
 
-                # 用户输入覆盖
+                # 用户输入覆盖 + 统一成 10 个标准字段（避免 "1.序号" 与 "序号" 并存）
                 self.log_signal.emit("🔍 [DEBUG] 处理用户输入覆盖...")
-                if self.user_serial: result['序号'] = self.user_serial
-                if self.user_name: result['产品名称'] = self.user_name
+                result = normalize_config_info(result, self.user_serial, self.user_name)
 
                 # 如果有多个产品，添加到结果中供GUI显示选择
                 self.log_signal.emit(f"🔍 [DEBUG] 检查多产品: all_products={all_products is not None}, len={len(all_products) if all_products else 0}")
                 if all_products and len(all_products) > 1:
                     self.log_signal.emit(f"🔍 [DEBUG] 添加 _all_products 字段")
-                    result['_all_products'] = all_products
+                    result['_all_products'] = [normalize_config_info(item) for item in all_products]
                     result['_multi_product_count'] = len(all_products)
                     self.log_signal.emit(f"🔍 [DEBUG] _all_products 字段已添加，result keys: {list(result.keys())}")
+
+                # 程序化兜底：模型漏掉「产品软件-备注」时直接从 HTML 补齐（详见 order_fallback）
+                for note in apply_order_fallback(result, self.order_html_content):
+                    self.log_signal.emit(f"🩹 订单兜底: {note}")
 
                 elapsed = time.time() - start_time
                 self.log_signal.emit(f"✅ 步骤2完成，耗时: {elapsed:.2f}秒")
@@ -214,7 +220,8 @@ class SingleStep2Thread(QThread):
     step_status_signal = Signal(int, str, bool, str)
 
     def __init__(self, zhipu_ai, config_text: str, prompt: str, config=None, 
-                 user_serial: str = "", user_name: str = "", force_refresh=False):
+                 user_serial: str = "", user_name: str = "", force_refresh=False,
+                 bin_files=None, archive_paths=None):
         super().__init__()
         self.zhipu_ai = zhipu_ai
         self.config_text = config_text
@@ -223,6 +230,10 @@ class SingleStep2Thread(QThread):
         self.user_serial = user_serial
         self.user_name = user_name
         self.force_refresh = force_refresh
+        # 压缩包内 .bin 文件名（= 产品软件信息）
+        self.bin_files = list(bin_files or [])
+        # 包内其它相对路径（配置文件 member），用于取第 2 层目录名当产品名称
+        self.archive_paths = list(archive_paths or [])
         self.cache = ResultCache()
 
         # 设置日志回调
@@ -323,9 +334,15 @@ class SingleStep2Thread(QThread):
                 if isinstance(result, list) and len(result) > 0:
                     result = result[0]
 
-                # 用户输入覆盖
-                if self.user_serial: result['序号'] = self.user_serial
-                if self.user_name: result['产品名称'] = self.user_name
+                # 用户输入覆盖 + 统一成 10 个标准字段
+                result = normalize_config_info(result, self.user_serial, self.user_name)
+
+                # 派生字段：包内第 2 层目录名 → 产品名称；.bin 文件名 → 产品软件信息；
+                # 信息条目（按标签）外部版本日期/版本号 → 版本信息
+                result, notes = enrich_config_info(
+                    result, self.config_text, self.bin_files, self.archive_paths)
+                for note in notes:
+                    self.log_signal.emit(f"🧩 {note}")
 
                 # 保存缓存
                 self.cache.set(3, config_input, params, result, model)

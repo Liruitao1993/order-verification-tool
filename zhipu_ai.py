@@ -14,6 +14,19 @@ import os
 from datetime import datetime
 from typing import Optional, Dict, Any
 
+# 默认输出预算：推理模型的思维链同样计入 max_tokens。
+# 实测步骤 1（清理后 185KB HTML）在 8192 预算下思维链会吃满、正文为空，
+# 16384 可稳定出结果，故默认取 16384（只是上限，不会因此多花钱）。
+DEFAULT_MAX_TOKENS = 16384
+
+# 输出预算上限与自动抬升次数：正文为空（finish_reason=length）时按 预算 -> 2x -> 4x 重试，
+# 逐步适配推理模型在复杂输入上动辄上万 token 的思维链。
+MAX_OUTPUT_TOKENS = 32768
+MAX_BUDGET_ATTEMPTS = 3
+
+# 三方言渠道单次请求超时（秒）：推理模型 + 大预算时响应常超过 2 分钟
+UNIVERSAL_API_TIMEOUT = 300
+
 # 全局回调函数，用于将输出发送到 GUI
 _log_callback = None
 
@@ -121,7 +134,6 @@ class ZhipuAI:
             import zhipuai
             # 使用官方SDK
             self.client = zhipuai.ZhipuAI(api_key=api_key)
-            _print_log(f"智普AI SDK已初始化 (默认模型: {model})")
         except ImportError:
             _print_log("警告: 未安装zhipuai库，通用API调用仍可用，但SDK模式不可用")
             self.client = None
@@ -541,7 +553,7 @@ class ZhipuAI:
                 model=model,
                 messages=messages,
                 temperature=0.1,  # 进一步降低温度以获得更稳定的结果
-                max_tokens=4096   # 增加 max_tokens 以防结果被截断
+                max_tokens=DEFAULT_MAX_TOKENS  # 推理模型思维链也占预算，需留足余量防截断
             )
 
             _print_log(f"API响应状态: 成功")
@@ -605,7 +617,9 @@ class ZhipuAI:
                 api_key=model_cfg.api_key,
                 base_url=model_cfg.base_url,
                 model=model_cfg.model,
-                timeout=120
+                # 推理模型在 16K 预算下单次响应可能超过 2 分钟（实测步骤 1 约 110s），
+                # 超时留足余量，避免「预算够了但连接先被掐断」
+                timeout=UNIVERSAL_API_TIMEOUT
             )
 
             # 转换消息格式（将内部格式转换为OpenAI格式）
@@ -628,18 +642,54 @@ class ZhipuAI:
                         })
 
             # 调用API
-            content = client.chat(
-                messages=openai_messages,
-                temperature=0.1,
-                max_tokens=4096
-            )
+            # 推理模型的思维链与正文共用 max_tokens：预算不够时正文为空
+            # （finish_reason=length、reasoning 用满预算）。策略：
+            #   1) 按 预算 -> 2x -> 4x 逐级抬升；
+            #   2) 仍为空则关闭思考模式再试一次（火山渠道实测 93s/9k 推理 token -> 6s/0，结果结构一致）。
+            base_budget = getattr(model_cfg, 'max_tokens', 0) or DEFAULT_MAX_TOKENS
+            base_budget = min(base_budget, MAX_OUTPUT_TOKENS)
 
-            if content:
-                _print_log(f"通用API响应成功，内容长度: {len(content)} 字符")
-                return content
-            else:
-                _print_log("通用API返回空响应")
-                return None
+            thinking_mode = str(getattr(model_cfg, 'thinking', '') or '').strip().lower()
+            base_extra = {}
+            if thinking_mode in ('disabled', 'enabled'):
+                base_extra['thinking'] = {'type': thinking_mode}
+
+            plans = []
+            budget = base_budget
+            for _ in range(MAX_BUDGET_ATTEMPTS):
+                plans.append((budget, dict(base_extra)))
+                if budget >= MAX_OUTPUT_TOKENS:
+                    break
+                budget = min(budget * 2, MAX_OUTPUT_TOKENS)
+
+            if base_extra.get('thinking', {}).get('type') != 'disabled':
+                plans.append((base_budget, {'thinking': {'type': 'disabled'}}))
+
+            for index, (budget, extra) in enumerate(plans, start=1):
+                # 单次调用（retries=1），重试策略由本层负责，避免两层重试互相放大
+                content = client.chat(
+                    messages=openai_messages,
+                    temperature=0.1,
+                    max_tokens=budget,
+                    retries=1,
+                    reject_truncated=True,  # 截断的 JSON 不可用，交给本层抬预算重试
+                    **extra
+                )
+                if content:
+                    note = f"max_tokens={budget}"
+                    if extra.get('thinking'):
+                        note += f"，thinking={extra['thinking']['type']}"
+                    _print_log(f"通用API响应成功，内容长度: {len(content)} 字符（{note}）")
+                    return content
+
+                if index < len(plans):
+                    nxt_budget, nxt_extra = plans[index]
+                    reason = "抬高输出预算" if nxt_budget != budget else "关闭思考模式"
+                    _print_log(f"⚠️ 未拿到正文，{reason}后重试: max_tokens={nxt_budget}"
+                               f"{'，thinking=disabled' if nxt_extra.get('thinking', {}).get('type') == 'disabled' else ''}")
+
+            _print_log("通用API返回空响应（已抬预算并尝试关闭思考）")
+            return None
 
         except Exception as e:
             _print_log(f"调用通用API失败: {e}")

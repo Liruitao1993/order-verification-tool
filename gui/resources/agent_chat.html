@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Agent 对话</title>
+<style>
+:root[data-theme="dark"] {
+  --bg: #0b0e14;
+  --fg: #d0d7de;
+  --dim: #6e7681;
+  --accent: #58a6ff;
+  --ok: #3fb950;
+  --warn: #d29922;
+  --err: #f85149;
+  --border: #1f242c;
+  --input-bg: #0d1117;
+  --user-bg: #1f6feb;
+  --user-fg: #ffffff;
+  --card-bg: #111620;
+  --code-bg: #161b22;
+}
+:root[data-theme="light"] {
+  --bg: #f6f8fa;
+  --fg: #1f2328;
+  --dim: #6e7781;
+  --accent: #0969da;
+  --ok: #1a7f37;
+  --warn: #9a6700;
+  --err: #cf222e;
+  --border: #d0d7de;
+  --input-bg: #ffffff;
+  --user-bg: #0969da;
+  --user-fg: #ffffff;
+  --card-bg: #ffffff;
+  --code-bg: #f0f3f6;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", "SimHei", sans-serif;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+#chat {
+  padding: 12px 14px 20px 14px;
+  min-height: 100%;
+}
+
+/* 顶部品牌条：交互过程中一直能看到是谁在回答 */
+#brand {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--border);
+}
+#brand.on { display: flex; }
+#brand .b-logo svg { width: 22px; height: 22px; display: block; }
+#brand .b-logo img { width: 22px; height: 22px; border-radius: 6px; display: block; }
+#brand .b-name { font-size: 12.5px; font-weight: 600; color: var(--fg); }
+#brand .b-role {
+  font-size: 11.5px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#brand .b-tag {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  padding: 0 6px;
+}
+
+.empty {
+  margin: 40px auto;
+  max-width: 420px;
+  text-align: center;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.9;
+}
+
+/* ---- 启动页：logo + 名字 + 角色 ---- */
+.hero {
+  margin: 46px auto 0 auto;
+  max-width: 520px;
+  text-align: center;
+  color: var(--dim);
+}
+.hero .logo {
+  width: 68px;
+  height: 68px;
+  margin: 0 auto 14px auto;
+  display: block;
+  filter: drop-shadow(0 6px 18px rgba(88, 166, 255, .25));
+}
+.hero .logo img {
+  width: 68px;
+  height: 68px;
+  border-radius: 16px;
+  object-fit: cover;
+}
+.hero .name {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--fg);
+  letter-spacing: .5px;
+}
+.hero .name .badge {
+  margin-left: 8px;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  padding: 0 6px;
+  vertical-align: middle;
+}
+.hero .role {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--dim);
+  white-space: pre-wrap;
+}
+.hero .tips {
+  margin-top: 20px;
+  font-size: 12px;
+  line-height: 2;
+  color: var(--dim);
+}
+.hero .tips code {
+  background: var(--code-bg);
+  border-radius: 3px;
+  padding: 1px 5px;
+}
+.hero .rules {
+  margin-top: 16px;
+  text-align: left;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card-bg);
+  padding: 8px 12px;
+  white-space: pre-wrap;
+}
+.hero .rules .t {
+  color: var(--accent);
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+
+.msg {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 14px 0;
+  max-width: 100%;
+}
+
+.msg .meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--dim);
+  margin-bottom: 3px;
+}
+
+.msg .meta .copy {
+  margin-left: auto;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--dim);
+  border-radius: 3px;
+  font-size: 10px;
+  padding: 1px 6px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .15s;
+}
+.msg:hover .meta .copy { opacity: 1; }
+.msg .meta .copy:hover { color: var(--fg); border-color: var(--accent); }
+
+.msg .bubble {
+  border-radius: 8px;
+  padding: 8px 12px;
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+.msg.role-user { align-items: flex-end; }
+.msg.role-user .meta { flex-direction: row-reverse; }
+.msg.role-user .meta .copy { margin-left: 0; margin-right: auto; }
+.msg.role-user .bubble {
+  background: var(--user-bg);
+  color: var(--user-fg);
+  max-width: 78%;
+  white-space: pre-wrap;
+}
+
+.msg.role-assistant { align-items: flex-start; }
+.msg.role-assistant .bubble {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  max-width: 92%;
+  width: fit-content;
+}
+
+.msg.role-system { align-items: center; }
+.msg.role-system .meta { display: none; }
+.msg.role-system .bubble {
+  background: transparent;
+  color: var(--dim);
+  font-size: 12px;
+  text-align: center;
+  white-space: pre-wrap;
+  max-width: 92%;
+  padding: 2px 8px;
+}
+.msg.role-system.c-ok .bubble { color: var(--ok); }
+.msg.role-system.c-err .bubble { color: var(--err); }
+.msg.role-system.c-warn .bubble { color: var(--warn); }
+.msg.role-system.c-accent .bubble { color: var(--accent); }
+
+.msg.role-assistant.streaming .body::after {
+  content: "▍";
+  color: var(--accent);
+  animation: blink 1s steps(2, start) infinite;
+}
+@keyframes blink { to { visibility: hidden; } }
+
+.body > *:first-child { margin-top: 0; }
+.body > *:last-child { margin-bottom: 0; }
+.body h1, .body h2, .body h3, .body h4 {
+  margin: 8px 0 6px 0;
+  line-height: 1.35;
+  font-weight: 600;
+}
+.body h1 { font-size: 17px; }
+.body h2 { font-size: 15px; }
+.body h3 { font-size: 14px; }
+.body h4 { font-size: 13px; }
+.body p { margin: 6px 0; }
+.body ul, .body ol { margin: 6px 0; padding-left: 22px; }
+.body li { margin: 2px 0; }
+.body a { color: var(--accent); }
+.body strong { font-weight: 600; }
+.body hr { border: none; border-top: 1px solid var(--border); margin: 10px 0; }
+.body code {
+  font-family: Consolas, "Cascadia Mono", "Microsoft YaHei UI", monospace;
+  background: var(--code-bg);
+  border-radius: 3px;
+  padding: 1px 4px;
+  font-size: 12px;
+}
+.body pre {
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  margin: 8px 0;
+}
+.body pre code {
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  white-space: pre;
+}
+.body blockquote {
+  margin: 8px 0;
+  padding: 2px 10px;
+  border-left: 3px solid var(--border);
+  color: var(--dim);
+}
+
+.tools {
+  width: 100%;
+  max-width: 92%;
+  margin-top: 6px;
+}
+
+details.tool {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card-bg);
+  margin-bottom: 5px;
+  overflow: hidden;
+}
+details.tool > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 5px 10px;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  user-select: none;
+}
+details.tool > summary::-webkit-details-marker { display: none; }
+details.tool > summary::before {
+  content: "▸";
+  color: var(--dim);
+  font-size: 10px;
+}
+details.tool[open] > summary::before { content: "▾"; }
+
+.tool .t-name { font-family: Consolas, "Cascadia Mono", monospace; color: var(--fg); }
+.tool .t-status { font-size: 11px; padding: 0 6px; border-radius: 9px; border: 1px solid var(--border); }
+.tool .t-cost { color: var(--dim); font-size: 11px; margin-left: auto; }
+
+.tool.status-running .t-status { color: var(--warn); border-color: var(--warn); }
+.tool.status-ok .t-status { color: var(--ok); border-color: var(--ok); }
+.tool.status-error .t-status { color: var(--err); border-color: var(--err); }
+
+.tool-body {
+  border-top: 1px solid var(--border);
+  padding: 6px 10px 8px 10px;
+}
+.tool-body .t-label {
+  color: var(--dim);
+  font-size: 11px;
+  margin: 4px 0 2px 0;
+}
+.tool-body pre {
+  background: var(--code-bg);
+  border-radius: 4px;
+  padding: 6px 8px;
+  margin: 0;
+  font-family: Consolas, "Cascadia Mono", "Microsoft YaHei UI", monospace;
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 320px;
+  overflow: auto;
+}
+.tool-body .t-trunc { color: var(--warn); font-size: 11px; margin-top: 2px; }
+</style>
+</head>
+<body>
+<div id="brand"></div>
+<div id="chat"><div class="empty">还没有对话。<br>在下方输入任务后按 Enter 发送；<br>敲 <code>/</code> 可列出命令。</div></div>
+
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var chat = document.getElementById("chat");
+  var bridge = null;
+
+  // 身份（名字 / 角色 / 头像 / 规则），由 Python 侧通过 bridge.persona_changed 推过来
+  var persona = { name: "MiniAgent", role: "", logo: "", rules: "" };
+
+  // MiniAgent 标识（内联 SVG，离线可用；配置了 logo_path 时改用图片）
+  var LOGO_SVG = [
+    '<svg class="logo" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">',
+    '<defs><linearGradient id="mg" x1="0" y1="0" x2="1" y2="1">',
+    '<stop offset="0" stop-color="#58a6ff"/><stop offset="1" stop-color="#8a5cf6"/>',
+    '</linearGradient></defs>',
+    '<rect x="2" y="2" width="60" height="60" rx="16" fill="url(#mg)"/>',
+    '<path d="M18 44V20l14 12 14-12v24" fill="none" stroke="#fff" stroke-width="4.5"',
+    ' stroke-linecap="round" stroke-linejoin="round"/>',
+    '<circle cx="32" cy="46" r="3.4" fill="#fff"/>',
+    '</svg>'
+  ].join("");
+
+  // ---------------------------------------------------------------- 工具函数
+
+  function esc(text) {
+    return String(text == null ? "" : text)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function safeUrl(url) {
+    var value = String(url || "").trim();
+    return /^(https?:|mailto:)/i.test(value) ? value : "";
+  }
+
+  function nearBottom() {
+    var doc = document.documentElement;
+    return (window.innerHeight + window.scrollY) >= (doc.scrollHeight - 40);
+  }
+
+  function scrollToBottom() {
+    window.scrollTo(0, document.body.scrollHeight);
+  }
+
+  // ---------------------------------------------------------------- Markdown
+
+  function inline(src) {
+    var codes = [];
+    var text = String(src == null ? "" : src).replace(/`([^`\n]+)`/g, function (m, code) {
+      codes.push(code);
+      return "\u0000" + (codes.length - 1) + "\u0000";
+    });
+    text = esc(text);
+    text = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (m, label, url) {
+      var href = safeUrl(url.replace(/&amp;/g, "&"));
+      if (!href) { return label; }
+      return '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + label + "</a>";
+    });
+    text = text.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    text = text.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+    text = text.replace(/\u0000(\d+)\u0000/g, function (m, index) {
+      return "<code>" + esc(codes[Number(index)]) + "</code>";
+    });
+    return text;
+  }
+
+  function markdown(src) {
+    var lines = String(src == null ? "" : src).replace(/\r\n?/g, "\n").split("\n");
+    var out = [];
+    var listType = null;
+    var para = [];
+    var quote = [];
+
+    function flushPara() {
+      if (para.length) {
+        out.push("<p>" + para.join("<br>") + "</p>");
+        para = [];
+      }
+    }
+    function flushList() {
+      if (listType) {
+        out.push("</" + listType + ">");
+        listType = null;
+      }
+    }
+    function flushQuote() {
+      if (quote.length) {
+        out.push("<blockquote>" + quote.join("<br>") + "</blockquote>");
+        quote = [];
+      }
+    }
+    function flushAll() {
+      flushPara();
+      flushList();
+      flushQuote();
+    }
+
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+
+      var fence = line.match(/^\s*```+\s*([\w+-]*)\s*$/);
+      if (fence) {
+        flushAll();
+        var buf = [];
+        i++;
+        while (i < lines.length && !/^\s*```+\s*$/.test(lines[i])) {
+          buf.push(lines[i]);
+          i++;
+        }
+        out.push("<pre><code>" + esc(buf.join("\n")) + "</code></pre>");
+        continue;
+      }
+
+      if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+        flushAll();
+        out.push("<hr>");
+        continue;
+      }
+
+      var heading = line.match(/^(#{1,6})\s+(.*)$/);
+      if (heading) {
+        flushAll();
+        var level = heading[1].length;
+        out.push("<h" + level + ">" + inline(heading[2]) + "</h" + level + ">");
+        continue;
+      }
+
+      var bullet = line.match(/^\s*[-*+]\s+(.*)$/);
+      if (bullet) {
+        flushPara();
+        flushQuote();
+        if (listType !== "ul") { flushList(); out.push("<ul>"); listType = "ul"; }
+        out.push("<li>" + inline(bullet[1]) + "</li>");
+        continue;
+      }
+
+      var ordered = line.match(/^\s*\d+[.)]\s+(.*)$/);
+      if (ordered) {
+        flushPara();
+        flushQuote();
+        if (listType !== "ol") { flushList(); out.push("<ol>"); listType = "ol"; }
+        out.push("<li>" + inline(ordered[1]) + "</li>");
+        continue;
+      }
+
+      var quoted = line.match(/^\s*>\s?(.*)$/);
+      if (quoted) {
+        flushPara();
+        flushList();
+        quote.push(inline(quoted[1]));
+        continue;
+      }
+
+      if (!line.trim()) {
+        flushAll();
+        continue;
+      }
+
+      flushList();
+      flushQuote();
+      para.push(inline(line));
+    }
+
+    flushAll();
+    return out.join("");
+  }
+
+  function bodyHtml(msg) {
+    if (msg.role === "assistant") {
+      return markdown(msg.text || "");
+    }
+    return esc(msg.text || "");
+  }
+
+  // ---------------------------------------------------------------- 工具卡片
+
+  function statusLabel(status) {
+    if (status === "ok") { return "成功"; }
+    if (status === "error") { return "失败"; }
+    return "运行中";
+  }
+
+  function toolHtml(tool) {
+    var name = esc(tool.name || "?");
+    var status = tool.status || "running";
+    var cost = (tool.cost_ms || 0) + "ms";
+    var html = '<details class="tool status-' + esc(status) + '" data-call="' + esc(tool.call_id || "") + '">';
+    html += '<summary><span class="t-name">🔧 ' + name + "</span>";
+    html += '<span class="t-status">' + statusLabel(status) + "</span>";
+    html += '<span class="t-cost">' + esc(cost) + "</span></summary>";
+    html += '<div class="tool-body">';
+    html += '<div class="t-label">参数</div><pre>' + esc(tool.args || "（无）") + "</pre>";
+    html += '<div class="t-label">结果</div><pre>' + esc(tool.result || "（运行中…）") + "</pre>";
+    if (tool.truncated) {
+      html += '<div class="t-trunc">（结果过长，已截断）</div>';
+    }
+    html += "</div></details>";
+    return html;
+  }
+
+  function toolsHtml(tools) {
+    if (!tools || !tools.length) { return ""; }
+    var html = "";
+    for (var i = 0; i < tools.length; i++) {
+      html += toolHtml(tools[i]);
+    }
+    return html;
+  }
+
+  // ---------------------------------------------------------------- 节点
+
+  function roleLabel(role) {
+    if (role === "user") { return "你"; }
+    if (role === "assistant") { return persona.name || "MiniAgent"; }
+    return "系统";
+  }
+
+  function findNode(id) {
+    return chat.querySelector('.msg[data-id="' + String(id).replace(/"/g, '\\"') + '"]');
+  }
+
+  function nodeHtml(msg) {
+    var cls = "msg role-" + esc(msg.role || "system");
+    if (msg.color) { cls += " c-" + esc(msg.color); }
+    if (msg.bold) { cls += " bold"; }
+    if (msg.streaming) { cls += " streaming"; }
+    var html = '<div class="' + cls + '" data-id="' + esc(msg.id || "") + '">';
+    html += '<div class="meta"><span class="who">' + roleLabel(msg.role) + "</span>";
+    html += '<span class="time">' + esc(msg.time || "") + "</span>";
+    if (msg.role !== "system") {
+      html += '<button class="copy" type="button" data-id="' + esc(msg.id || "") + '">复制</button>';
+    }
+    html += "</div>";
+    html += '<div class="bubble"><div class="body">' + bodyHtml(msg) + "</div></div>";
+    html += '<div class="tools">' + toolsHtml(msg.tools) + "</div>";
+    html += "</div>";
+    return html;
+  }
+
+  function clearEmpty() {
+    var empty = chat.querySelector(".empty");
+    if (empty) { empty.remove(); }
+  }
+
+  function logoHtml() {
+    if (persona.logo) {
+      return '<div class="logo"><img src="' + esc(persona.logo) + '" alt="' + esc(persona.name || "") + '"></div>';
+    }
+    return LOGO_SVG;
+  }
+
+  function heroHtml() {
+    var name = esc(persona.name || "MiniAgent");
+    var html = '<div class="empty hero">';
+    html += logoHtml();
+    html += '<div class="name">' + name + '<span class="badge">Agent</span></div>';
+    if (persona.role) { html += '<div class="role">' + esc(persona.role) + '</div>'; }
+    html += '<div class="tips">输入任务后按 Enter 发送，Shift+Enter 换行；<br>'
+          + '敲 <code>/</code> 列出命令，<code>/persona</code> 改名字、角色与规则</div>';
+    if (persona.rules) {
+      html += '<div class="rules"><div class="t">规则要求</div>' + esc(persona.rules) + '</div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function applyPersona(payload) {
+    persona = Object.assign({}, persona, payload || {});
+    document.title = (persona.name || "Agent") + " · 对话";
+    renderBrand();
+    // 已经聊过的消息：作者名跟着改（只改 meta，不动正文，避免滚动跳动）
+    var nodes = chat.querySelectorAll(".msg.role-assistant > .meta > .who");
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].textContent = persona.name || "MiniAgent";
+    }
+    var hero = chat.querySelector(".hero");
+    if (hero) { hero.outerHTML = heroHtml(); }
+  }
+
+  function renderBrand() {
+    var brand = document.getElementById("brand");
+    if (!brand) { return; }
+    var name = esc(persona.name || "MiniAgent");
+    var html = '<span class="b-logo">' + logoHtml() + "</span>";
+    html += '<span class="b-name">' + name + "</span>";
+    if (persona.role) { html += '<span class="b-role">' + esc(persona.role) + "</span>"; }
+    html += '<span class="b-tag">Agent</span>';
+    brand.innerHTML = html;
+    brand.className = "on";
+    // 品牌条里的 logo 不能带 hero 的大尺寸样式
+    var logo = brand.querySelector(".logo");
+    if (logo) { logo.removeAttribute("class"); }
+  }
+
+  function isEmptyState(messages) {
+    for (var i = 0; i < (messages || []).length; i++) {
+      var role = messages[i].role;
+      if (role === "user" || role === "assistant") { return false; }
+    }
+    return true;
+  }
+
+  function renderAll(messages) {
+    chat.innerHTML = "";
+    renderBrand();
+    if (!messages || !messages.length) {
+      chat.innerHTML = heroHtml();
+      return;
+    }
+    // 只有系统提示（启动横幅）时，仍然把启动页放在最上面
+    var html = isEmptyState(messages) ? heroHtml() : "";
+    for (var i = 0; i < messages.length; i++) {
+      html += nodeHtml(messages[i]);
+    }
+    chat.innerHTML = html;
+    scrollToBottom();
+  }
+
+  function addMessage(msg) {
+    clearEmpty();
+    var stick = nearBottom();
+    chat.insertAdjacentHTML("beforeend", nodeHtml(msg));
+    if (stick) { scrollToBottom(); }
+  }
+
+  function updateMessage(msg) {
+    var node = findNode(msg.id);
+    if (!node) { addMessage(msg); return; }
+    var stick = nearBottom();
+    var body = node.querySelector(".body");
+    if (body) { body.innerHTML = bodyHtml(msg); }
+    var tools = node.querySelector(".tools");
+    if (tools) { tools.innerHTML = toolsHtml(msg.tools); }
+    if (msg.streaming) {
+      node.classList.add("streaming");
+    } else {
+      node.classList.remove("streaming");
+    }
+    if (stick) { scrollToBottom(); }
+  }
+
+  function updateTool(payload) {
+    if (!payload || !payload.tool) { return; }
+    var node = findNode(payload.message_id);
+    if (!node) { return; }
+    var stick = nearBottom();
+    var box = node.querySelector(".tools");
+    if (!box) { return; }
+    var existing = box.querySelector('.tool[data-call="' + String(payload.tool.call_id || "").replace(/"/g, '\\"') + '"]');
+    if (existing) {
+      var open = existing.hasAttribute("open");
+      var holder = document.createElement("div");
+      holder.innerHTML = toolHtml(payload.tool);
+      var fresh = holder.firstChild;
+      if (open) { fresh.setAttribute("open", ""); }
+      box.replaceChild(fresh, existing);
+    } else {
+      box.insertAdjacentHTML("beforeend", toolHtml(payload.tool));
+    }
+    if (stick) { scrollToBottom(); }
+  }
+
+  function setTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme === "light" ? "light" : "dark");
+  }
+
+  // ---------------------------------------------------------------- 事件
+
+  chat.addEventListener("click", function (event) {
+    var target = event.target;
+    if (!target || !target.classList || !target.classList.contains("copy")) { return; }
+    var node = findNode(target.getAttribute("data-id"));
+    if (!node || !bridge) { return; }
+    var body = node.querySelector(".body");
+    if (!body) { return; }
+    bridge.copy_text(body.innerText || body.textContent || "");
+  });
+
+  // ---------------------------------------------------------------- 桥接
+
+  function boot() {
+    if (typeof qt === "undefined" || !qt.webChannelTransport) {
+      return;
+    }
+    new QWebChannel(qt.webChannelTransport, function (channel) {
+      bridge = channel.objects.bridge;
+      if (!bridge) { return; }
+
+      bridge.reset_messages.connect(function (messages) { renderAll(messages || []); });
+      bridge.message_added.connect(function (msg) { addMessage(msg); });
+      bridge.message_updated.connect(function (msg) { updateMessage(msg); });
+      bridge.tool_updated.connect(function (payload) { updateTool(payload); });
+      bridge.cleared.connect(function () { renderAll([]); });
+      bridge.theme_changed.connect(function (theme) { setTheme(theme); });
+      bridge.persona_changed.connect(function (payload) { applyPersona(payload || {}); });
+
+      bridge.ready();
+    });
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>

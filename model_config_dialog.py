@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QLabel, QLineEdit, QPushButton, QComboBox, QTableWidget,
     QTableWidgetItem, QHeaderView, QMessageBox, QCheckBox,
     QGroupBox, QFileDialog, QProgressBar, QStatusBar, QWidget,
-    QAbstractItemView, QFrame
+    QAbstractItemView, QFrame, QApplication
 )
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QFont
@@ -48,8 +48,11 @@ class TestConnectionThread(QThread):
 
             self.progress_signal.emit(30, "发送测试请求...")
 
-            # 测试连接
-            result = client.test_connection()
+            # 测试连接（跟随「关闭思考链」开关，避免测试本身被推理预算拖死）
+            extra = {}
+            if str(getattr(self.model_config, 'thinking', '')).lower() == 'disabled':
+                extra['thinking'] = {'type': 'disabled'}
+            result = client.test_connection(**extra)
 
             if result["success"]:
                 self.progress_signal.emit(100, "连接成功")
@@ -167,14 +170,19 @@ class ModelConfigDialog(QDialog):
         refresh_button.clicked.connect(self.load_models_to_table)
         toolbar_layout.addWidget(refresh_button)
 
+        fetch_button = QPushButton("🌐 获取模型列表")
+        fetch_button.setToolTip("按当前表单里的 base_url / API Key 拉取供应商的模型列表，可批量加入")
+        fetch_button.clicked.connect(self.on_fetch_models)
+        toolbar_layout.addWidget(fetch_button)
+
         toolbar_layout.addStretch()
 
         layout.addLayout(toolbar_layout)
 
         # 模型列表表格
         self.model_table = QTableWidget()
-        self.model_table.setColumnCount(4)
-        self.model_table.setHorizontalHeaderLabels(["名称", "提供商", "模型ID", "状态"])
+        self.model_table.setColumnCount(5)
+        self.model_table.setHorizontalHeaderLabels(["名称", "提供商", "模型ID", "上下文", "状态"])
 
         # 设置表格属性
         self.model_table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -189,6 +197,7 @@ class ModelConfigDialog(QDialog):
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
 
         # 连接选择事件
         self.model_table.itemSelectionChanged.connect(self.on_model_selected)
@@ -276,6 +285,15 @@ class ModelConfigDialog(QDialog):
         self.enabled_checkbox.setChecked(True)
         form_layout.addWidget(self.enabled_checkbox, 5, 0, 1, 2)
 
+        # 思考链开关（推理模型专用）
+        self.thinking_checkbox = QCheckBox("关闭思考链（推理模型提速、输出更稳定）")
+        self.thinking_checkbox.setToolTip(
+            "勾选后请求会带上 thinking={\"type\": \"disabled\"}。\n"
+            "推理模型的思维链会占用输出预算，关掉可显著提速并避免「正文为空」；\n"
+            "部分渠道不支持该参数，勾选后无变化就改回不勾。"
+        )
+        form_layout.addWidget(self.thinking_checkbox, 6, 0, 1, 2)
+
         layout.addLayout(form_layout)
 
         # 分隔线
@@ -343,12 +361,17 @@ class ModelConfigDialog(QDialog):
                 # 模型ID
                 self.model_table.setItem(row, 2, QTableWidgetItem(model.model))
 
+                # 上下文（tokens）
+                window = getattr(model, 'context_window', 0) or 0
+                window_text = f"{window // 1024}K" if window else "未知"
+                self.model_table.setItem(row, 3, QTableWidgetItem(window_text))
+
                 # 状态
                 status_text = "✅ 启用" if model.enabled else "❌ 禁用"
                 status_item = QTableWidgetItem(status_text)
                 if not model.enabled:
                     status_item.setForeground(Qt.GlobalColor.gray)
-                self.model_table.setItem(row, 3, status_item)
+                self.model_table.setItem(row, 4, status_item)
 
             # 更新统计
             enabled_count = len(self.model_manager.get_enabled_models())
@@ -390,6 +413,7 @@ class ModelConfigDialog(QDialog):
         self.base_url_input.setText(model.base_url)
         self.model_id_input.setText(model.model)
         self.enabled_checkbox.setChecked(model.enabled)
+        self.thinking_checkbox.setChecked(str(getattr(model, 'thinking', '')).lower() == 'disabled')
 
     def on_provider_changed(self, provider: str):
         """提供商改变事件，自动填充API Base URL"""
@@ -435,6 +459,99 @@ class ModelConfigDialog(QDialog):
             button_pos = sender.mapToGlobal(QPoint(0, sender.height()))
             menu.popup(button_pos)
 
+    def on_fetch_models(self):
+        """
+        拉取供应商模型列表（GET {base_url}/models），勾选后批量加入配置。
+
+        上下文大小：供应商返回里带 context_window/n_ctx 就用，否则按模型名推断
+        （`guess_context_window`），推断不到记 0 显示「未知」。
+        """
+        from model_config_manager import fetch_provider_models, guess_context_window
+
+        base_url = self.base_url_input.text().strip()
+        api_key = self.api_key_input.text().strip()
+        provider = self.provider_combo.currentText().strip()
+        if not base_url:
+            QMessageBox.warning(self, "提示", "先在右侧填好 base_url（如 https://ark.cn-beijing.volces.com/api/coding/v3）")
+            return
+
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            result = fetch_provider_models(base_url, api_key)
+        finally:
+            QApplication.restoreOverrideCursor()
+
+        if not result.get('ok'):
+            QMessageBox.warning(self, "获取失败", f"拉取模型列表失败：\n{result.get('error')}")
+            return
+
+        models = result.get('models') or []
+        if not models:
+            QMessageBox.information(self, "提示", "供应商没有返回任何模型")
+            return
+
+        existing = {item.model for item in self.model_manager.get_all_models()}
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"供应商模型列表（{len(models)} 个）")
+        dialog.resize(560, 460)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel(f"来源：{base_url}\n勾选要加入的模型（已配置的会跳过）"))
+
+        table = QTableWidget(len(models), 3)
+        table.setHorizontalHeaderLabels(["加入", "模型 ID", "上下文"])
+        table.verticalHeader().setVisible(False)
+        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        for row, item in enumerate(models):
+            check = QTableWidgetItem()
+            check.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
+            already = item['id'] in existing
+            check.setCheckState(Qt.Unchecked if already else Qt.Checked)
+            if already:
+                check.setToolTip('已配置')
+            table.setItem(row, 0, check)
+            table.setItem(row, 1, QTableWidgetItem(item['id']))
+            window = item.get('context_window') or 0
+            table.setItem(row, 2, QTableWidgetItem(f"{window // 1024}K" if window else "未知"))
+        layout.addWidget(table)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        cancel = QPushButton("取消")
+        cancel.clicked.connect(dialog.reject)
+        buttons.addWidget(cancel)
+        ok = QPushButton("加入所选")
+        ok.clicked.connect(dialog.accept)
+        buttons.addWidget(ok)
+        layout.addLayout(buttons)
+
+        if dialog.exec() != QDialog.Accepted:
+            return
+
+        added = 0
+        for row, item in enumerate(models):
+            cell = table.item(row, 0)
+            if not cell or cell.checkState() != Qt.Checked:
+                continue
+            if item['id'] in existing:
+                continue
+            window = item.get('context_window') or guess_context_window(item['id'])
+            config = ModelConfig(
+                id=self.model_manager.generate_model_id(),
+                name=item['id'],
+                provider=provider or '自定义',
+                api_key=api_key,
+                base_url=base_url,
+                model=item['id'],
+                enabled=True,
+                context_window=window,
+            )
+            if self.model_manager.add_model(config):
+                added += 1
+                existing.add(item['id'])
+
+        self.load_models_to_table()
+        QMessageBox.information(self, "完成", f"已加入 {added} 个模型")
+
     def on_add_model(self):
         """添加新模型"""
         # 清空表单
@@ -444,6 +561,7 @@ class ModelConfigDialog(QDialog):
         self.base_url_input.clear()
         self.model_id_input.clear()
         self.enabled_checkbox.setChecked(True)
+        self.thinking_checkbox.setChecked(False)
 
         # 取消表格选择
         self.model_table.clearSelection()
@@ -513,6 +631,7 @@ class ModelConfigDialog(QDialog):
                 existing_model.base_url = base_url
                 existing_model.model = model_id
                 existing_model.enabled = self.enabled_checkbox.isChecked()
+                existing_model.thinking = 'disabled' if self.thinking_checkbox.isChecked() else ''
 
                 if self.model_manager.update_model(self.current_model_id, existing_model):
                     QMessageBox.information(self, "成功", "模型配置已更新")
@@ -528,7 +647,8 @@ class ModelConfigDialog(QDialog):
                 api_key=api_key,
                 base_url=base_url,
                 model=model_id,
-                enabled=self.enabled_checkbox.isChecked()
+                enabled=self.enabled_checkbox.isChecked(),
+                thinking='disabled' if self.thinking_checkbox.isChecked() else ''
             )
 
             if self.model_manager.add_model(new_model):
@@ -563,7 +683,8 @@ class ModelConfigDialog(QDialog):
             api_key=api_key,
             base_url=base_url,
             model=model_id,
-            enabled=True
+            enabled=True,
+            thinking='disabled' if self.thinking_checkbox.isChecked() else ''
         )
 
         # 启动测试线程

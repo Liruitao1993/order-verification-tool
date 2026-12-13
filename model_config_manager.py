@@ -9,11 +9,91 @@
 import json
 import os
 from typing import List, Dict, Any, Optional
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, fields as dataclass_fields
 from datetime import datetime
 import logging
 
 logger = logging.getLogger("ModelConfigManager")
+
+# 常见模型的上下文窗口（tokens）。供应商的 /models 接口通常不给这个值，按名字兜底推断；
+# 推断不到时记 0（未知），界面上显示「未知」，不瞎猜。
+KNOWN_CONTEXT_WINDOWS = (
+    (('doubao-seed-2', 'doubao-seed2'), 262144),
+    (('doubao',), 131072),
+    (('glm-4.6',), 204800),
+    (('glm-4.5', 'glm-4'), 131072),
+    (('deepseek-v3', 'deepseek-r1', 'deepseek'), 131072),
+    (('gpt-4.1', 'gpt-4o'), 128000),
+    (('claude',), 200000),
+    (('qwen', 'qwq'), 131072),
+    (('gemini',), 1048576),
+    (('mimo',), 131072),
+)
+
+
+def guess_context_window(model_id: str) -> int:
+    """按模型名推断上下文窗口；认不出返回 0"""
+    name = str(model_id or '').lower()
+    for keywords, window in KNOWN_CONTEXT_WINDOWS:
+        if any(keyword in name for keyword in keywords):
+            return window
+    return 0
+
+
+def fetch_provider_models(base_url: str, api_key: str, timeout: int = 15) -> Dict[str, Any]:
+    """
+    拉取 OpenAI 兼容供应商的模型列表（GET {base_url}/models）。
+
+    Returns:
+        {"ok": bool, "models": [{"id":..., "context_window": int}], "error": str}
+    """
+    result: Dict[str, Any] = {'ok': False, 'models': [], 'error': ''}
+    base = str(base_url or '').strip().rstrip('/')
+    if not base:
+        result['error'] = '缺少 base_url'
+        return result
+
+    url = base + '/models'
+    try:
+        import requests
+
+        headers = {'Authorization': f'Bearer {api_key}'} if api_key else {}
+        response = requests.get(url, headers=headers, timeout=timeout)
+        if response.status_code >= 400:
+            result['error'] = f'HTTP {response.status_code}：{response.text[:200]}'
+            return result
+        payload = response.json()
+    except Exception as exc:  # noqa: BLE001
+        result['error'] = f'{type(exc).__name__}: {exc}'
+        return result
+
+    items = payload.get('data') if isinstance(payload, dict) else payload
+    if not isinstance(items, list):
+        result['error'] = '返回格式不是 OpenAI 的 {"data": [...]} '
+        return result
+
+    models = []
+    for item in items:
+        if isinstance(item, dict):
+            model_id = str(item.get('id') or item.get('model') or '').strip()
+            # 个别供应商会带上下文长度（如 meta.n_ctx），有就用，没有按名字推断
+            window = 0
+            for key in ('context_window', 'context_length', 'max_context_tokens', 'n_ctx'):
+                if isinstance(item.get(key), int) and item[key] > 0:
+                    window = int(item[key])
+                    break
+            if not window:
+                window = guess_context_window(model_id)
+        else:
+            model_id = str(item or '').strip()
+            window = guess_context_window(model_id)
+        if model_id:
+            models.append({'id': model_id, 'context_window': window})
+
+    models.sort(key=lambda entry: entry['id'])
+    result['ok'] = True
+    result['models'] = models
+    return result
 
 
 @dataclass
@@ -28,6 +108,9 @@ class ModelConfig:
     enabled: bool = True  # 是否启用
     created_at: str = ""  # 创建时间
     last_used: str = ""  # 最后使用时间
+    max_tokens: int = 0  # 输出预算；0 表示使用 zhipu_ai 的默认值（推理模型需留足余量）
+    thinking: str = ""  # 思考模式："disabled"=关闭思维链（快且稳定），"enabled"=强制开启，""=用渠道默认
+    context_window: int = 0  # 该模型支持的最大上下文（tokens）；0 表示未知
 
     def __post_init__(self):
         """初始化后处理"""
@@ -35,13 +118,22 @@ class ModelConfig:
             self.created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     def to_dict(self) -> Dict[str, Any]:
-        """转换为字典"""
-        return asdict(self)
+        """转换为字典（空字段不写入，保持旧配置文件格式不变）"""
+        data = asdict(self)
+        if not data.get('max_tokens'):
+            data.pop('max_tokens', None)
+        if not data.get('thinking'):
+            data.pop('thinking', None)
+        if not data.get('context_window'):
+            data.pop('context_window', None)
+        return data
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'ModelConfig':
-        """从字典创建实例"""
-        return cls(**data)
+        """从字典创建实例（忽略未知字段，保证旧/新配置都能读）"""
+        known = {f.name for f in dataclass_fields(cls)}
+        filtered = {k: v for k, v in data.items() if k in known}
+        return cls(**filtered)
 
 
 class ModelConfigManager:

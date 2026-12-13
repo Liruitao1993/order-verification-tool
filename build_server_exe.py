@@ -45,7 +45,13 @@ def build_server_exe():
         '--hidden-import=uvicorn',
         '--hidden-import=uvicorn.logging',
         '--hidden-import=uvicorn.loops',
+        '--hidden-import=uvicorn.loops.auto',
         '--hidden-import=uvicorn.protocols',
+        '--hidden-import=uvicorn.protocols.http.auto',
+        '--hidden-import=uvicorn.protocols.websockets.auto',
+        '--hidden-import=uvicorn.lifespan.on',
+        '--collect-submodules=uvicorn',  # uvicorn 的 auto 子模块必须显式收集
+        '--collect-submodules=anyio',
         '--hidden-import=fastapi',
         '--hidden-import=starlette',
         '--hidden-import=playwright',
@@ -53,6 +59,12 @@ def build_server_exe():
         '--hidden-import=pydantic',
         '--collect-all=playwright',  # 关键：收集 Playwright 的所有文件
         '--collect-all=playwright.driver',  # 收集浏览器驱动
+        # 环境里同时存在 PyQt5/PyQt6 时 PyInstaller 会直接中止，
+        # 服务端只用 PySide6（甚至完全不用 Qt），这里显式排除其它 Qt 绑定
+        '--exclude-module=PyQt5',
+        '--exclude-module=PyQt6',
+        '--exclude-module=PySide2',
+        '--exclude-module=matplotlib',
         '--noupx',  # 不使用 UPX 压缩
         '--clean',  # 清理缓存
         '--noconfirm',  # 覆盖输出目录而不询问

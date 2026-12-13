@@ -1,0 +1,20 @@
+# Agent 能力依赖（可选）
+#
+# MiniAgent 未发布到 PyPI（PyPI 上的 miniagent 是另一个 Flask 项目），
+# 官方安装方式是 git 直装：
+#   python -m pip install "miniagent[credentials,mcp] @ git+https://github.com/ZhuLinsen/MiniAgent.git"
+#
+# 本机实测该命令会卡在 git 按需拉取 blob（仓库含大量演示 GIF），改用按文件下载源码后本地安装：
+#   python -m pip install --no-deps <MiniAgent-main 目录>
+#
+# 版本固定，避免 Alpha 版本 API 漂移。
+any-llm-sdk==1.33.0
+jsonschema>=4.20,<5
+python-dotenv>=0.19.0
+rich>=13.0.0
+
+# MCP 支持（只有接入 MCP server 时才需要）
+mcp==2.3.0
+
+# 可选：系统凭据库（Windows 凭据管理器）
+# keyring>=25,<26

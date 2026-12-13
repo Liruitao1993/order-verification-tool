@@ -172,3 +172,35 @@ temp_uploaded_image.jpg
 *_result.png
 crawler_result_*.json
 chromedriver.exe
+.opencode
+
+# 自检/诊断产物
+tmp_crawl_test/
+json_error_logs/
+
+# Agent 运行时配置（可能含 MCP server 的 env，不入库）
+agent_config.json
+
+# Agent 流水线落盘的订单 HTML
+tmp_agent_workspace/
+
+# ===== 发布与安全（2026-10 追加）=====
+# 含明文 API Key，绝不入库；模板见 models_config.example.json
+models_config.json
+# 客户订单数据与核查产物
+html_cache/
+result_cache.db
+*.rar
+*.7z
+*.zip
+# 运行日志与登录态
+logs/
+sessions/
+# AI 工具目录（会话 / 任务 / 快照，含个人信息，不入库）
+.pi/
+.pi-glla/
+.trellis/
+.agents/
+.codex/
+.qoder/
+.alma-snapshots/
