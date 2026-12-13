@@ -204,3 +204,8 @@ sessions/
 .codex/
 .qoder/
 .alma-snapshots/
+
+# 打包输出副本（含 288MB exe，不入库）
+dist-gui/
+# 发布包目录（含 exe 与现场凭据，不入库）
+release/
